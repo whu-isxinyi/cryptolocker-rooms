@@ -1,13 +1,4 @@
-﻿*.pem
-*.key
-*.env
-keys/
-*.db
-*.sqlite3
+﻿venv/
+data/
 __pycache__/
-*.py[cod]
-.venv/
-venv/
 .pytest_cache/
-
-keys/
