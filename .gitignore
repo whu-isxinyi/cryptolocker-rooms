@@ -1,4 +1,19 @@
-﻿venv/
+﻿# Entorno virtual
+venv/
+.venv/
+
+# Datos sensibles, base de datos local y claves privadas
 data/
+*.db
+*.sqlite3
+*.pem
+*.key
+.env
+
+# Archivos temporales y caché de Python / Pytest
 __pycache__/
+*.py[cod]
 .pytest_cache/
+
+# Configuración local del editor (opcional)
+.vscode/
