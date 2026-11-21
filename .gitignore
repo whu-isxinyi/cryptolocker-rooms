@@ -1,6 +1,8 @@
 ﻿# Entorno virtual
 venv/
 .venv/
+.env.*
+!.env.example
 
 # Datos sensibles, base de datos local y claves privadas
 data/

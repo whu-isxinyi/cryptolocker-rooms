@@ -4,8 +4,9 @@ import re
 from getpass import getpass
 
 from src.crypto_utils import hashear_password, verificar_password
-from src.storage import crear_usuario, obtener_usuario
+from src.storage import crear_usuario, obtener_usuario, actualizar_intentos
 
+MAX_INTENTOS = 5
 
 def contrasena_robusta(contrasena: str) -> str:
     # Devuelve "Correcta" o el motivo del fallo
@@ -66,3 +67,33 @@ def iniciar_sesion():
 
     print("Credenciales incorrectas")
     return None
+
+
+def iniciar_sesion():
+    usuario = input("Nombre de usuario:\n").strip()
+    contrasena = getpass("Contraseña: ")
+
+    fila = obtener_usuario(usuario)
+
+    if fila is None:
+        print("Credenciales incorrectas")
+        return None
+
+    hash_, intentos, rol = fila
+
+    # Comprobar si la cuenta está bloqueada
+    if intentos >= MAX_INTENTOS:
+        print("Cuenta bloqueada por demasiados intentos fallidos")
+        return None
+
+    # Comprobar la contraseña
+    if verificar_password(contrasena, hash_):
+        actualizar_intentos(usuario, 0)
+        print("Login correcto")
+        return usuario, rol
+
+    # Si la contraseña es incorrecta, sumar un intento
+    actualizar_intentos(usuario, intentos + 1)
+    print("Credenciales incorrectas")
+    return None
+
