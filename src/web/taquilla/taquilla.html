@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="estilos.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap">
+    <script src="app.js" defer></script>
+    <script src="terminal.js" defer></script>
+    <title>Terminal de taquillas · CryptoLocker Rooms</title>
+</head>
+<body>
+<main>
+    <h1>Abre tu taquilla</h1>
+    <div class="terminal">
+
+        <div class="hueco">
+            <div class="interior" aria-live="polite">
+                <p class="grande" id="interior-titulo"></p>
+                <p id="interior-texto"></p>
+            </div>
+            <div class="puerta" id="puerta" aria-label="Puerta de taquilla">
+                <div class="ventilas"></div>
+                <div class="numero" id="numero">—</div>
+                <div class="placa">Cerrada</div>
+            </div>
+        </div>
+
+        <div class="teclado">
+            <div class="pantalla" id="pantalla" aria-label="PIN introducido">······</div>
+            <p id="aviso" role="status">Escribe tu PIN de 6 cifras.</p>
+            <div class="teclas" id="teclas">
+                <button type="button" data-tecla="1">1</button>
+                <button type="button" data-tecla="2">2</button>
+                <button type="button" data-tecla="3">3</button>
+                <button type="button" data-tecla="4">4</button>
+                <button type="button" data-tecla="5">5</button>
+                <button type="button" data-tecla="6">6</button>
+                <button type="button" data-tecla="7">7</button>
+                <button type="button" data-tecla="8">8</button>
+                <button type="button" data-tecla="9">9</button>
+                <button type="button" data-tecla="borrar">Borrar</button>
+                <button type="button" data-tecla="0">0</button>
+                <button type="button" data-tecla="abrir" class="abrir">Abrir</button>
+            </div>
+        </div>
+
+    </div>
+</main>
+</body>
+</html>

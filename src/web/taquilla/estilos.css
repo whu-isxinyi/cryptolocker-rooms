@@ -1,0 +1,129 @@
+body {
+  background-color: #ecddd4;
+  color: #232323;
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+/* Tarjeta de login / registro (tu estilo original) */
+form.tarjeta {
+  width: 300px;
+  margin: 50px auto;
+  padding: 20px;
+  border: 1px solid #b47a3c;
+  background-color: #e7cdb4;
+  border-radius: 12px;
+  box-shadow: 5px 5px 10px #232323;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+form.tarjeta .container { width: 100%; }
+.imgcontainer { text-align: center; }
+
+input, textarea {
+  width: 100%;
+  padding: 10px;
+  margin: 8px 0;
+  display: inline-block;
+  box-sizing: border-box;
+  border: 2px solid #5d5050;
+  background-color: #dfc897;
+  font: inherit;
+}
+input { transition: transform 0.6s ease; }
+input:focus, textarea:focus {
+  border: 2px solid #d26a20;
+  box-shadow: 0 0 5px #44341e;
+  outline: none;
+}
+button {
+  background-color: #834b0c;
+  color: white;
+  padding: 10px;
+  margin: 8px 0;
+  width: 100%;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+button:hover { background-color: #6a3c09; }
+button:focus-visible, a:focus-visible { outline: 3px solid #d26a20; outline-offset: 2px; }
+
+/* Mensajes */
+.lista-errores, .error { color: #a8321f; margin: 8px 0; padding-left: 1.2rem; }
+.error { padding-left: 0; }
+.exito { color: #2e6b3a; font-weight: 700; }
+.enlace-alterno { text-align: center; margin: 0 0 40px; }
+a { color: #834b0c; }
+
+/* Barra superior (solo con sesión iniciada) */
+.barra { display: flex; justify-content: space-between; align-items: center;
+  padding: .8rem 1.5rem; background: #e7cdb4; border-bottom: 2px solid #b47a3c; }
+.barra .marca { font-family: "Barlow Condensed", sans-serif; font-size: 1.4rem; font-weight: 700; }
+.barra nav { display: flex; gap: 1rem; align-items: center; }
+.barra form { margin: 0; }
+.barra button { width: auto; margin: 0; padding: 6px 14px; }
+
+/* Panel */
+main { max-width: 56rem; margin: 0 auto; padding: 1.5rem; }
+h1, h2 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; line-height: 1.05; margin: 0 0 .6rem; }
+h1 { font-size: 2.6rem; } h2 { font-size: 1.5rem; }
+.aviso { padding: .7rem 1rem; margin-bottom: 1.2rem; background: #e7cdb4; border-left: 5px solid #b47a3c; }
+.aviso.error { border-color: #a8321f; color: inherit; } .aviso.ok { border-color: #2e6b3a; }
+
+.panel { display: grid; grid-template-columns: minmax(12rem, 15rem) 1fr; gap: 2.5rem; align-items: start; }
+.panel form { max-width: 26rem; }
+.panel label { display: block; font-weight: 700; }
+.panel textarea { min-height: 9rem; font-family: ui-monospace, monospace; font-size: .85rem; }
+.panel button { width: auto; padding: 10px 20px; }
+
+/* Puerta de taquilla */
+.puerta { background: #834b0c; color: #f6ead9; border-radius: 4px 4px 2px 2px; padding: 1.2rem 1.2rem 1.6rem;
+  box-shadow: inset 0 0 0 4px #5d3607, 6px 6px 0 #b47a3c; aspect-ratio: 3/5;
+  display: flex; flex-direction: column; justify-content: space-between; }
+.puerta .ventilas { height: 3.2rem; border-radius: 2px;
+  background: repeating-linear-gradient(to bottom, #5d3607 0 6px, transparent 6px 14px); }
+.puerta .numero { font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 5.5rem; line-height: 1; text-align: center; }
+.puerta .placa { align-self: center; background: #e7cdb4; color: #3b2406; font-weight: 700; font-size: .8rem; padding: .25rem .8rem; border-radius: 2px; }
+.puerta.vacia { background: transparent; color: #5d5050; box-shadow: none; border: 3px dashed #b47a3c; }
+.puerta.vacia .ventilas { background: repeating-linear-gradient(to bottom, #b47a3c 0 6px, transparent 6px 14px); }
+.puerta.vacia .numero { opacity: .4; }
+
+.pin { font-family: "Barlow Condensed", sans-serif; font-size: 3.4rem; font-weight: 700; letter-spacing: .35em;
+  padding: .4rem 1rem .4rem 1.3rem; background: #e7cdb4; border: 3px solid #834b0c; display: inline-block; }
+.lista { list-style: none; padding: 0; margin: 1rem 0 1.6rem; }
+.lista li { padding-left: 1rem; border-left: 3px solid #b47a3c; }
+.lista .k { font-weight: 700; }
+
+@media (max-width: 640px) {
+  .panel { grid-template-columns: 1fr; } .puerta { max-width: 14rem; aspect-ratio: auto; gap: 1rem; }
+  h1 { font-size: 2.1rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ===== Terminal de la taquilla ===== */
+.terminal { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(15rem, 20rem); gap: 3rem; justify-content: center; align-items: start; }
+.hueco { position: relative; perspective: 900px; }
+.hueco .puerta { position: relative; z-index: 1; transform-origin: left center; transition: transform .9s ease; }
+.hueco .puerta.abierta { transform: rotateY(-75deg); }
+.interior { position: absolute; inset: 0; background: #2b1b0a; border-radius: 4px; box-shadow: inset 0 0 0 4px #5d3607;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; color: #f6ead9; padding: 1rem; }
+.interior p { margin: .3rem 0; }
+.interior .grande { font-family: "Barlow Condensed", sans-serif; font-size: 1.8rem; font-weight: 700; }
+
+.teclado { background: #e7cdb4; border: 1px solid #b47a3c; border-radius: 12px; padding: 1.2rem; box-shadow: 5px 5px 0 #b47a3c; }
+.pantalla { background: #2b1b0a; color: #f6ead9; font-family: "Barlow Condensed", sans-serif; font-size: 2.6rem; font-weight: 700;
+  letter-spacing: .4em; text-align: center; padding: .4rem .2rem .4rem .6rem; border-radius: 4px; min-height: 3.6rem; }
+#aviso { min-height: 3rem; margin: .6rem 0 .4rem; font-weight: 600; }
+#aviso.error { color: #a8321f; } #aviso.ok { color: #2e6b3a; }
+.teclas { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+.teclas button { margin: 0; padding: .9rem 0; font-size: 1.3rem; background: #dfc897; color: #3b2406; border: 2px solid #5d5050; }
+.teclas button:hover:not(:disabled) { background: #d2b97f; }
+.teclas button.abrir { background: #834b0c; color: #fff; border-color: #834b0c; font-size: 1rem; }
+.teclas button.abrir:hover:not(:disabled) { background: #6a3c09; }
+.teclas button:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 640px) { .terminal { grid-template-columns: 1fr; justify-items: center; gap: 2rem; } .hueco { width: 14rem; } }

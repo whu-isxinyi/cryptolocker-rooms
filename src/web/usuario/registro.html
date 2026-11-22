@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="estilos.css">
+    <title>Registrarse · CryptoLocker Rooms</title>
+</head>
+<body>
+    <form class="tarjeta" id="formulario" novalidate>
+        <div class="imgcontainer">
+            <img src="https://img.freepik.com/iconos-gratis/usuario_318-437385.jpg" alt="usuario" class="usuario" width="150" height="150">
+        </div>
+
+        <div class="container">
+            <label for="nombre"><b>Usuario</b></label>
+            <input type="text" id="nombre" placeholder="Insertar nombre de usuario" name="nombre" autocomplete="username" required>
+
+            <label for="contrasena"><b>Contraseña</b></label>
+            <input type="password" id="contrasena" placeholder="Insertar contraseña" name="contrasena" minlength="8" autocomplete="new-password" required>
+
+            <label for="confirmar"><b>Confirmar contraseña</b></label>
+            <input type="password" id="confirmar" placeholder="Repetir contraseña" name="confirmar" autocomplete="new-password" required>
+
+            <div id="mensajes" role="status"></div>
+
+            <button type="submit">Crear cuenta</button>
+            <button type="reset">Limpiar</button>
+        </div>
+    </form>
+    <p class="enlace-alterno">¿Ya tienes cuenta? <a href="iniciar_sesion.html">Iniciar sesión</a></p>
+</body>
+</html>
