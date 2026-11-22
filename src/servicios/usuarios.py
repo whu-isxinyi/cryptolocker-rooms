@@ -1,5 +1,3 @@
-# Modulo de registro y autenticacion segura de usuarios.
-
 import re
 from getpass import getpass
 
@@ -31,7 +29,7 @@ def registrar():
         print("El nombre de usuario no puede estar vacío")
         return
 
-    contrasena = getpass("Contraseña: ")
+    contrasena = getpass("Contraseña: ") #ocultar contraseña
 
     fallo = contrasena_robusta(contrasena)
 
@@ -43,7 +41,25 @@ def registrar():
         print("Las contraseñas no coinciden")
         return
 
-    if crear_usuario(usuario, hashear_password(contrasena)):
+    hash_contrasena=hashear(contrasena)
+    clave_priv, clave_public=generacion_claves()
+    priv_bytes = clave_priv.private_bytes(
+        encoding=serialization.Encoding.PEM, #preguntar si PEM o DER
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    pub_bytes = clave_public.public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+
+    clave_AES=hashear(contrasena)
+
+
+
+    #queda firmar la clave publica aqui
+
+    if crear_usuario(usuario, hash_contrasena, clave_AES[:16]+cifrado_AES(clave_priv, clave_AES[:16], None), clave_public):
         print("Registro correcto")
     else:
         print("No se pudo completar el registro")
@@ -59,41 +75,25 @@ def iniciar_sesion():
         print("Credenciales incorrectas")
         return None
 
-    hash_, intentos, rol = fila
+    hash_, intentos, clave_priv, clave_public, rol = fila
 
-    if verificar_password(contrasena, hash_):
-        print("Login correcto")
-        return usuario, rol
-
-    print("Credenciales incorrectas")
-    return None
-
-
-def iniciar_sesion():
-    usuario = input("Nombre de usuario:\n").strip()
-    contrasena = getpass("Contraseña: ")
-
-    fila = obtener_usuario(usuario)
-
-    if fila is None:
-        print("Credenciales incorrectas")
-        return None
-
-    hash_, intentos, rol = fila
-
-    # Comprobar si la cuenta está bloqueada
+    #Comprueba si la cuenta está bloqueada
     if intentos >= MAX_INTENTOS:
         print("Cuenta bloqueada por demasiados intentos fallidos")
         return None
 
-    # Comprobar la contraseña
-    if verificar_password(contrasena, hash_):
+    #Comprueba la contraseña
+    if verificar_hash(contrasena, hash_):
         actualizar_intentos(usuario, 0)
         print("Login correcto")
-        return usuario, rol
-
-    # Si la contraseña es incorrecta, sumar un intento
-    actualizar_intentos(usuario, intentos + 1)
-    print("Credenciales incorrectas")
-    return None
+ 
+    else:
+        #Si la contraseña es incorrecta suma un intento
+        actualizar_intentos(usuario, intentos + 1)
+        print("Credenciales incorrectas")
+        return None
+    
+    clave_AES= derivar_clave(contrasena, clave_priv[:16])
+    clave_priv_descifrada=descifrado_AES(clave_AES, clave_priv[16:], None)
+    return usuario, rol, clave_priv_descifrada
 

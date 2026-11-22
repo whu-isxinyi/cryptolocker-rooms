@@ -22,7 +22,7 @@ def conectar():
     return conexion
 
 
-def crear_usuario(usuario, hash_password, rol="CLIENTE") -> bool:
+def crear_usuario(usuario, hash_password, clave_priv, clave_pub, rol="CLIENTE") -> bool:
     conexion = conectar()
     try:
         conexion.execute(
