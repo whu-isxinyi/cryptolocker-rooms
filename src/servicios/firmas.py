@@ -1,25 +1,32 @@
+"""Comprobación de que la clave pública de un usuario es de confianza."""
+from src.config import RUTA_PUB_ADMIN
 from src.base.criptografia import cargar_pub, verificar_firma, datos_a_firmar
 from src.base.base_datos import obtener_pub_y_firma
-from src.consola_admin.crear_admin import RUTA_PUB
 
-#comprobacion de la web de si esta firmada la clave publica
+
+class ClaveNoConfiable(Exception):
+    """La clave pública no tiene firma válida del admin. Mensaje seguro de mostrar."""
+
+
 def pub_verificada(usuario: str):
-    """Clave pública lista para cifrar, o None si no se puede confiar en ella.
-    Se comprueba la FIRMA, no la columna 'estado'."""
+    """Devuelve la clave pública (objeto) lista para cifrar, o lanza ClaveNoConfiable.
+    Se comprueba la FIRMA con la pública del admin (fichero), no un campo 'estado':
+    así, si alguien cambia la clave en la BD, la firma deja de cuadrar."""
     fila = obtener_pub_y_firma(usuario)
     if fila is None:
-        return None
+        raise ClaveNoConfiable("Usuario no encontrado")
+
     pub_bytes, firma = fila
     if not firma:
-        print("Tu cuenta está pendiente de aprobación del administrador")
-        return None
+        raise ClaveNoConfiable("Cuenta pendiente de aprobación del administrador")
+
     try:
-        with open(RUTA_PUB, "rb") as f:
-            pub_admin = cargar_pub(f.read())
+        with open(RUTA_PUB_ADMIN, "rb") as f:
+            pub_admin = cargar_pub(f.read())      # ancla de confianza, fuera de la BD
     except FileNotFoundError:
-        print("Falta la clave pública del administrador")
-        return None
+        raise ClaveNoConfiable("Falta la clave pública del administrador")
+
     if not verificar_firma(pub_admin, firma, datos_a_firmar(usuario, pub_bytes)):
-        print("Error de seguridad: la clave pública no es de confianza")
-        return None
-    return cargar_pub(pub_bytes) #devuelve la clave publica
+        raise ClaveNoConfiable("Firma inválida: la clave pública no es de confianza")
+
+    return cargar_pub(pub_bytes)

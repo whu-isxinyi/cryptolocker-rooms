@@ -6,7 +6,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-
+import hashlib
 
 
 ITERACIONES = 600000
@@ -140,6 +140,12 @@ def cifrar_rsa(pub, datos: bytes) -> bytes:
 def descifrar_rsa(priv, cifrado: bytes) -> bytes:
     """Lanza ValueError si el cifrado fue alterado o la clave no corresponde."""
     return priv.decrypt(cifrado, _oaep())
+
+# HMAC-SHA256: etiqueta de autenticación (se usa en el historial de auditoría)
+def calcular_hmac(clave: bytes, datos: bytes) -> bytes:
+    """Devuelve el HMAC-SHA256 (32 bytes) de 'datos' con 'clave'.
+    Sin la clave es imposible fabricar una etiqueta válida."""
+    return hmac.new(clave, datos, hashlib.sha256).digest()
 
 
 # para comprobar que funcionan las funciones, luego se borran
