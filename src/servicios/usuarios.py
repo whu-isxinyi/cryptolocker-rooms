@@ -59,7 +59,7 @@ def registrar():
 
     #queda firmar la clave publica aqui
 
-    if crear_usuario(usuario, hash_contrasena, clave_AES[:16]+cifrado_AES(clave_priv, clave_AES[:16], None), clave_public):
+    if crear_usuario(usuario, hash_contrasena, clave_AES[16:]+cifrado_AES(clave_priv, clave_AES[:16], None), clave_public):
         print("Registro correcto")
     else:
         print("No se pudo completar el registro")
