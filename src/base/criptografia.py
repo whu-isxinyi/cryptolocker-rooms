@@ -1,10 +1,11 @@
 # Modulo de primitivas criptograficas: PBKDF2, AES-GCM, RSA, sales y nonces.
 import os
 import hmac
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 
 
@@ -13,6 +14,7 @@ ITERACIONES = 600000
 TAM_CLAVE = 32 # clave AES-256 tiene 256 bits: 256/8=32 bytes
 TAM_SAL = 16 #bytes
 TAM_NONCE= 12
+RSA_BITS = 3072
  
 #HASH
 def derivar_clave(contrasena: str, sal: bytes) -> bytes:
@@ -46,11 +48,6 @@ def verificar_hash(mensaje: str, almacenado: bytes) -> bool:
     return hmac.compare_digest(hash_calculado, hash_esperado) 
 
 
-def generacion_claves():
-    clave_priv = rsa.generate_private_key(public_exponent=65537, key_size=3072) 
-    clave_public = clave_priv.public_key() 
-    return clave_priv, clave_public
-
 #AES
 
 def cifrado_AES(mensaje: str, clave: bytes, aad: bytes) -> bytes:
@@ -65,6 +62,84 @@ def descifrado_AES(clave: bytes, almacenado: bytes, aad: bytes) -> bytes:
     aesgcm = AESGCM(clave)
     return aesgcm.decrypt(nonce, texto_cifrado, aad)
 
+def proteger_con_contrasena(datos: bytes, contrasena: str, aad: bytes) -> bytes:
+    """Sal nueva -> clave AES desde la contraseña -> cifra.
+    Devuelve sal + nonce + cifrado + tag. La clave AES no se guarda."""
+    sal = os.urandom(TAM_SAL)
+    clave = derivar_clave(contrasena, sal)
+    return sal + cifrado_AES(datos, clave, aad)
+
+
+def abrir_con_contrasena(bloque: bytes, contrasena: str, aad: bytes) -> bytes:
+    """Inversa de proteger_con_contrasena. Lanza InvalidTag si falla."""
+    sal, resto = bloque[:TAM_SAL], bloque[TAM_SAL:]
+    clave = derivar_clave(contrasena, sal)
+    return descifrado_AES(clave, resto, aad)
+
+
+
+# RSA
+
+def generacion_claves():
+    clave_priv = rsa.generate_private_key(public_exponent=65537, key_size=3072) 
+    clave_public = clave_priv.public_key() 
+    return clave_priv, clave_public
+
+
+def priv_a_bytes(priv) -> bytes:
+    """PEM sin cifrar: SOLO para cifrarlo enseguida con AES-GCM."""
+    return priv.private_bytes(serialization.Encoding.PEM,
+                              serialization.PrivateFormat.PKCS8,
+                              serialization.NoEncryption())
+
+
+def pub_a_bytes(pub) -> bytes:
+    return pub.public_bytes(serialization.Encoding.PEM,
+                            serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def cargar_priv(pem: bytes):
+    return serialization.load_pem_private_key(pem, password=None)
+
+
+def cargar_pub(pem: bytes):
+    return serialization.load_pem_public_key(pem)
+
+
+
+# RSA-PSS: firma digital
+def _pss():
+    return padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32)
+
+
+def firmar(priv, datos: bytes) -> bytes:
+    return priv.sign(datos, _pss(), hashes.SHA256())
+
+
+def verificar_firma(pub, firma: bytes, datos: bytes) -> bool:
+    """True si es válida; False si está alterada o es inválida (no lanza)."""
+    try:
+        pub.verify(firma, datos, _pss(), hashes.SHA256())
+        return True
+    except InvalidSignature:
+        return False
+
+
+
+# RSA-OAEP: cifrado asimétrico (para el código de la taquilla)
+def _oaep():
+    return padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                        algorithm=hashes.SHA256(), label=None)
+
+
+def cifrar_rsa(pub, datos: bytes) -> bytes:
+    return pub.encrypt(datos, _oaep())
+
+
+def descifrar_rsa(priv, cifrado: bytes) -> bytes:
+    """Lanza ValueError si el cifrado fue alterado o la clave no corresponde."""
+    return priv.decrypt(cifrado, _oaep())
+
 
 # para comprobar que funcionan las funciones, luego se borran
 if __name__ == "__main__":
@@ -77,9 +152,9 @@ if __name__ == "__main__":
     print(k1 == k2, k1 == k3, len(k1))
 
     # hashear y verificar
-    h1 = hashear_password("Hola123!")
-    h2 = hashear_password("Hola123!")
+    h1 = hashear("Hola123!")
+    h2 = hashear("Hola123!")
     print(len(h1))
     print(h1 == h2)
-    print(verificar_password("Hola123!", h1))
-    print(verificar_password("otra", h1))
+    print(verificar_hash("Hola123!", h1))
+    print(verificar_hash("otra", h1))
