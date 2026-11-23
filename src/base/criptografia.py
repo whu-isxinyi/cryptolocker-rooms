@@ -9,7 +9,6 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 
 
-
 ITERACIONES = 600000
 TAM_CLAVE = 32 # clave AES-256 tiene 256 bits: 256/8=32 bytes
 TAM_SAL = 16 #bytes
@@ -50,7 +49,7 @@ def verificar_hash(mensaje: str, almacenado: bytes) -> bool:
 
 #AES
 
-def cifrado_AES(mensaje: str, clave: bytes, aad: bytes) -> bytes:
+def cifrado_AES(mensaje: bytes, clave: bytes, aad: bytes) -> bytes:
     nonce = os.urandom(TAM_NONCE)
     aesgcm = AESGCM(clave)
     return nonce + aesgcm.encrypt(nonce, mensaje, aad) # guardamos nonce y el cifrado juntos en un solo bloque de bytes, para no poner dos columnas
@@ -62,13 +61,12 @@ def descifrado_AES(clave: bytes, almacenado: bytes, aad: bytes) -> bytes:
     aesgcm = AESGCM(clave)
     return aesgcm.decrypt(nonce, texto_cifrado, aad)
 
-def proteger_con_contrasena(datos: bytes, contrasena: str, aad: bytes) -> bytes:
-    """Sal nueva -> clave AES desde la contraseña -> cifra.
+def proteger_con_contrasena(dato: bytes, contrasena: str, aad: bytes) -> bytes:
+    """Sal B -> clave AES desde la contraseña -> cifra.
     Devuelve sal + nonce + cifrado + tag. La clave AES no se guarda."""
-    sal = os.urandom(TAM_SAL)
-    clave = derivar_clave(contrasena, sal)
-    return sal + cifrado_AES(datos, clave, aad)
-
+    bloque = hashear(contrasena)          # sal(16) + hash(32)
+    sal, clave = bloque[:TAM_SAL], bloque[TAM_SAL:]
+    return sal + cifrado_AES(dato, clave, aad)
 
 def abrir_con_contrasena(bloque: bytes, contrasena: str, aad: bytes) -> bytes:
     """Inversa de proteger_con_contrasena. Lanza InvalidTag si falla."""
@@ -124,6 +122,9 @@ def verificar_firma(pub, firma: bytes, datos: bytes) -> bool:
     except InvalidSignature:
         return False
 
+def datos_a_firmar(usuario: str, pub_bytes: bytes) -> bytes:
+    """Definimos lo firmado. '|' separa los campos de usuario y clave publica."""  
+    return usuario.encode("utf-8") + b"|" + pub_bytes 
 
 
 # RSA-OAEP: cifrado asimétrico (para el código de la taquilla)

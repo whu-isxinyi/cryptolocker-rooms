@@ -1,10 +1,14 @@
 import re
 from getpass import getpass
+from cryptography.exceptions import InvalidTag
 
-from src.crypto_utils import hashear_password, verificar_password
-from src.storage import crear_usuario, obtener_usuario, actualizar_intentos
+from src.base.criptografia import (hashear, verificar_hash, generacion_claves, priv_a_bytes,
+                                   pub_a_bytes, cargar_priv, proteger_con_contrasena,
+                                   abrir_con_contrasena)
+from src.base.base_datos import crear_usuario, obtener_usuario, actualizar_intentos
 
 MAX_INTENTOS = 5
+AAD_PRIV = b"clave-privada-de-usuario"   # "Ata el cifrado a 'clave privada de usuario'"
 
 def contrasena_robusta(contrasena: str) -> str:
     # Devuelve "Correcta" o el motivo del fallo
@@ -28,6 +32,9 @@ def registrar():
     if not usuario:
         print("El nombre de usuario no puede estar vacío")
         return
+    if "|" in usuario: #Es el separador de la firma
+        print("Nombre de usuario no válido")
+        return
 
     contrasena = getpass("Contraseña: ") #ocultar contraseña
 
@@ -43,24 +50,13 @@ def registrar():
 
     hash_contrasena=hashear(contrasena)
     clave_priv, clave_public=generacion_claves()
-    priv_bytes = clave_priv.private_bytes(
-        encoding=serialization.Encoding.PEM, #preguntar si PEM o DER
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
-    pub_bytes = clave_public.public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+    #Pasamos a bytes las claves ya que AES y firma trabajan con bytes
+    clave_priv_bytes=priv_a_bytes(clave_priv)
+    clave_public_bytes=pub_a_bytes(clave_public)
 
-    clave_AES=hashear(contrasena)
-
-
-
-    #queda firmar la clave publica aqui
-
-    if crear_usuario(usuario, hash_contrasena, clave_AES[16:]+cifrado_AES(clave_priv, clave_AES[:16], None), clave_public):
-        print("Registro correcto")
+    # firma = NULL y estado = 'pendiente' (se genera en la base de datos es un valor fijo que luego cambia) el admin firma después desde la consola
+    if crear_usuario(usuario, hash_contrasena, proteger_con_contrasena(clave_priv_bytes, contrasena, AAD_PRIV), clave_public_bytes):
+        print("Registro correcto, pendiente de aprobación del administrador")
     else:
         print("No se pudo completar el registro")
 
@@ -83,17 +79,19 @@ def iniciar_sesion():
         return None
 
     #Comprueba la contraseña
-    if verificar_hash(contrasena, hash_):
-        actualizar_intentos(usuario, 0)
-        print("Login correcto")
- 
-    else:
+    if not verificar_hash(contrasena, hash_):
         #Si la contraseña es incorrecta suma un intento
         actualizar_intentos(usuario, intentos + 1)
         print("Credenciales incorrectas")
         return None
     
-    clave_AES= derivar_clave(contrasena, clave_priv[:16])
-    clave_priv_descifrada=descifrado_AES(clave_AES, clave_priv[16:], None)
-    return usuario, rol, clave_priv_descifrada
+    try:
+        priv_bytes = abrir_con_contrasena(clave_priv, contrasena, AAD_PRIV)
+    except InvalidTag:
+        print("Clave privada corrupta o manipulada")
+        return None
+
+    actualizar_intentos(usuario, 0)
+    print("Login correcto")
+    return usuario, rol, cargar_priv(priv_bytes)
 
