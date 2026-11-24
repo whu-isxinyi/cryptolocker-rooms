@@ -1,12 +1,9 @@
-<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="estilos.css">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap">
-    <script src="app.js" defer></script>
-    <script src="terminal.js" defer></script>
     <title>Terminal de taquillas · CryptoLocker Rooms</title>
 </head>
 <body>
@@ -27,8 +24,8 @@
         </div>
 
         <div class="teclado">
-            <div class="pantalla" id="pantalla" aria-label="PIN introducido">······</div>
-            <p id="aviso" role="status">Escribe tu PIN de 6 cifras.</p>
+            <div class="pantalla" id="pantalla" aria-label="PIN introducido">········</div>
+            <p id="aviso" role="status">Escribe tu PIN de 8 cifras.</p>
             <div class="teclas" id="teclas">
                 <button type="button" data-tecla="1">1</button>
                 <button type="button" data-tecla="2">2</button>
@@ -44,8 +41,124 @@
                 <button type="button" data-tecla="abrir" class="abrir">Abrir</button>
             </div>
         </div>
-
+        <button id="btn-cerrar" type="button" style="display: none; margin-top: 12px;">
+        Cerrar taquilla
+        </button>
     </div>
 </main>
+
+<script>
+const LONGITUD = 8;
+let pin = "";
+
+const elNumero = document.getElementById("numero");
+const elPuerta = document.getElementById("puerta");
+const elPlaca = elPuerta.querySelector(".placa");
+const elPantalla = document.getElementById("pantalla");
+const elAviso = document.getElementById("aviso");
+const elTeclas = document.getElementById("teclas");
+const elInteriorTitulo = document.getElementById("interior-titulo");
+const elInteriorTexto = document.getElementById("interior-texto");
+const btnCerrar = document.getElementById("btn-cerrar");
+
+elNumero.textContent = "—";
+elPlaca.textContent = "Cerrada";
+
+function actualizarPantalla() {
+  elPantalla.textContent = pin.padEnd(LONGITUD, "·");
+}
+
+function mostrarAviso(texto, tipo = "") {
+  elAviso.textContent = texto;
+  elAviso.className = tipo;
+}
+
+function bloquearTeclado(estado) {
+  elTeclas.querySelectorAll("button").forEach(btn => {
+    btn.disabled = estado;
+  });
+}
+
+function cerrarTaquilla() {
+  pin = "";
+  actualizarPantalla();
+  elPuerta.classList.remove("abierta");
+  elNumero.textContent = "—";
+  elPlaca.textContent = "Cerrada";
+  elInteriorTitulo.textContent = "";
+  elInteriorTexto.textContent = "";
+  mostrarAviso(`Escribe tu PIN de ${LONGITUD} cifras.`);
+  if (btnCerrar) btnCerrar.style.display = "none";
+  bloquearTeclado(false);
+}
+
+async function intentarAbrir() {
+  if (pin.length !== LONGITUD) {
+    mostrarAviso(`Introduce los ${LONGITUD} dígitos del código.`, "error");
+    return;
+  }
+
+  bloquearTeclado(true);
+  mostrarAviso("Comprobando código...");
+
+  try {
+    const resp = await fetch("/api/abrir-taquilla", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ codigo: pin })
+    });
+    const data = await resp.json();
+
+    if (!resp.ok || !data.ok) {
+      pin = "";
+      actualizarPantalla();
+      mostrarAviso(data.error || "Código incorrecto.", "error");
+      bloquearTeclado(false);
+      return;
+    }
+
+    elNumero.textContent = data.taquilla;
+    mostrarAviso(data.mensaje, "ok");
+    elPuerta.classList.add("abierta");
+    elPlaca.textContent = "Abierta";
+    elInteriorTitulo.textContent = `Taquilla #${data.taquilla}`;
+    elInteriorTexto.textContent = "Puerta desbloqueada. Código consumido.";
+    if (btnCerrar) btnCerrar.style.display = "block";
+  } catch {
+    mostrarAviso("Error de conexión con el servidor.", "error");
+    bloquearTeclado(false);
+  }
+}
+
+elTeclas.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-tecla]");
+  if (!btn || btn.disabled) return;
+
+  const tecla = btn.dataset.tecla;
+
+  if (tecla === "borrar") {
+    pin = pin.slice(0, -1);
+    actualizarPantalla();
+    mostrarAviso(`Escribe tu PIN de ${LONGITUD} cifras.`);
+    return;
+  }
+
+  if (tecla === "abrir") {
+    intentarAbrir();
+    return;
+  }
+
+  if (pin.length < LONGITUD) {
+    pin += tecla;
+    actualizarPantalla();
+  }
+});
+
+if (btnCerrar) {
+  btnCerrar.addEventListener("click", cerrarTaquilla);
+}
+
+actualizarPantalla();
+</script>
 </body>
 </html>

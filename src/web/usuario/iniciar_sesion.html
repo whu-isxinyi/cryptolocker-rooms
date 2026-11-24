@@ -26,5 +26,52 @@
     </form>
     <p class="enlace-alterno">¿No tienes cuenta? <a href="registro.html">Crear cuenta</a></p>
 
+<script>
+const formLogin = document.getElementById("formulario");
+const mensajesLogin = document.getElementById("mensajes");
+
+function mostrarMensaje(texto, clase) {
+  mensajesLogin.innerHTML = "";
+  const p = document.createElement("p");
+  p.className = clase;
+  p.textContent = texto;
+  mensajesLogin.appendChild(p);
+}
+
+formLogin.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  mensajesLogin.innerHTML = "";
+
+  // Validación básica antes de enviar (ya que tienes 'novalidate' en el form)
+  const nombre = formLogin.nombre.value.trim();
+  const contrasena = formLogin.contrasena.value;
+
+  if (!nombre || !contrasena) {
+    mostrarMensaje("Por favor, completa todos los campos.", "error");
+    return;
+  }
+
+  try {
+    const resp = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nombre, contrasena })
+    });
+
+    const data = await resp.json();
+
+    if (resp.ok && data.ok) {
+      mostrarMensaje(data.mensaje || "Login correcto.", "exito");
+      setTimeout(() => {
+        window.location.href = "/panel";
+      }, 500);
+    } else {
+      mostrarMensaje(data.mensaje || "Usuario o contraseña incorrectos.", "error");
+    }
+  } catch (error) {
+    mostrarMensaje("Error de conexión con el servidor.", "error");
+  }
+});
+</script>
 </body>
 </html>

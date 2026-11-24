@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -29,5 +28,44 @@
         </div>
     </form>
     <p class="enlace-alterno">¿Ya tienes cuenta? <a href="iniciar_sesion.html">Iniciar sesión</a></p>
+<script>
+const formRegistro = document.getElementById("formulario");
+const mensajesRegistro = document.getElementById("mensajes");
+
+formRegistro.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  mensajesRegistro.innerHTML = "";
+
+  try {
+    const resp = await fetch("/api/registro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nombre: formRegistro.nombre.value,
+        contrasena: formRegistro.contrasena.value,
+        confirmar: formRegistro.confirmar.value
+      })
+    });
+
+    const data = await resp.json();
+
+    if (resp.ok && data.ok) {
+      formRegistro.reset();
+      mensajesRegistro.innerHTML = `<p class="exito">${data.mensaje || "Registro correcto. Redirigiendo a iniciar sesión..."}</p>`;
+      setTimeout(() => {
+        window.location.href = "/";
+      }, 1200);
+      return;
+    }
+
+    const items = (data.errores || [data.mensaje || "No se pudo completar el registro."])
+      .map(err => `<li>${err}</li>`)
+      .join("");
+    mensajesRegistro.innerHTML = `<ul class="lista-errores">${items}</ul>`;
+  } catch {
+    mensajesRegistro.innerHTML = `<ul class="lista-errores"><li>Error de conexión con el servidor.</li></ul>`;
+  }
+});
+</script>
 </body>
 </html>

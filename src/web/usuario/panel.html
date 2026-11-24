@@ -26,5 +26,180 @@
         <div id="zona"></div>
     </div>
 </main>
+<script>
+const elUsuario = document.getElementById("usuario");
+const elSalir = document.getElementById("salir");
+const elPuerta = document.getElementById("puerta");
+const elNumero = document.getElementById("numero");
+const elPlaca = document.getElementById("placa");
+const elZona = document.getElementById("zona");
+
+let estadoActual = null; // Para no re-renderizar si no hay cambios
+
+function renderSinTaquilla(mensajeError = "") {
+  elPuerta.classList.add("vacia");
+  elNumero.textContent = "—";
+  elPlaca.textContent = "Sin asignar";
+
+  elZona.innerHTML = `
+    ${mensajeError ? `<div class="aviso error">${mensajeError}</div>` : `<div class="aviso">No tienes ninguna reserva vigente.</div>`}
+    <button type="button" id="btn-pedir">Pedir taquilla</button>
+    <div id="estado-taquilla"></div>
+  `;
+
+  document.getElementById("btn-pedir").addEventListener("click", pedirTaquilla);
+}
+
+function renderConTaquilla(datos, mensajeOk = "") {
+  const usado = Boolean(datos.codigo_usado);
+  const textoPlaca = usado ? "Código usado" : (datos.placa ?? "Activa");
+
+  elPuerta.classList.remove("vacia");
+  elNumero.textContent = datos.numero ?? "—";
+  elPlaca.textContent = textoPlaca;
+
+  const avisoSuperior = mensajeOk
+    ? `<div class="aviso ok">${mensajeOk}</div>`
+    : (usado ? `<div class="aviso error">Código consumido al abrir la taquilla. Genera uno nuevo para volver a entrar.</div>` : "");
+
+  const bloqueCodigo = usado
+    ? `<p class="k">Código actual (ya utilizado):</p>
+       <div class="pin" style="opacity: 0.5;">········</div>
+       <button type="button" id="btn-regenerar" style="margin-bottom: 10px;">Generar nuevo código</button>`
+    : `<p class="k">Código descifrado de tu taquilla:</p>
+       <div class="pin">${datos.codigo}</div>`;
+
+  elZona.innerHTML = `
+    ${avisoSuperior}
+    ${bloqueCodigo}
+    <ul class="lista">
+      <li><span class="k">Taquilla:</span> #${datos.numero}</li>
+      <li><span class="k">Estado:</span> ${textoPlaca}</li>
+    </ul>
+    <button type="button" id="btn-devolver">Devolver taquilla</button>
+    <div id="estado-taquilla"></div>
+  `;
+
+  const btnRegenerar = document.getElementById("btn-regenerar");
+  if (btnRegenerar) {
+    btnRegenerar.addEventListener("click", regenerarCodigo);
+  }
+  document.getElementById("btn-devolver").addEventListener("click", devolverTaquilla);
+}
+
+async function pedirTaquilla() {
+  const boton = document.getElementById("btn-pedir");
+  const estado = document.getElementById("estado-taquilla");
+  if (boton) boton.disabled = true;
+  if (estado) estado.innerHTML = `<div class="aviso">Solicitando taquilla y descifrando código...</div>`;
+
+  try {
+    const resp = await fetch("/api/pedir-taquilla", { method: "POST" });
+    const data = await resp.json();
+
+    if (!resp.ok || !data.ok) {
+      if (boton) boton.disabled = false;
+      if (estado) {
+        estado.innerHTML = `<div class="aviso error">${data.error || "No se pudo reservar la taquilla."}</div>`;
+      }
+      return;
+    }
+
+    estadoActual = JSON.stringify({ tiene: true, numero: data.numero, usado: data.codigo_usado, codigo: data.codigo });
+    renderConTaquilla(data, data.mensaje);
+  } catch {
+    if (boton) boton.disabled = false;
+    if (estado) {
+      estado.innerHTML = `<div class="aviso error">Error de conexión con el servidor.</div>`;
+    }
+  }
+}
+
+async function regenerarCodigo() {
+  const boton = document.getElementById("btn-regenerar");
+  const estado = document.getElementById("estado-taquilla");
+  if (boton) boton.disabled = true;
+  if (estado) estado.innerHTML = `<div class="aviso">Generando y descifrando nuevo código...</div>`;
+
+  try {
+    const resp = await fetch("/api/regenerar-codigo", { method: "POST" });
+    const data = await resp.json();
+
+    if (!resp.ok || !data.ok) {
+      if (boton) boton.disabled = false;
+      if (estado) {
+        estado.innerHTML = `<div class="aviso error">${data.error || "No se pudo regenerar el código."}</div>`;
+      }
+      return;
+    }
+
+    estadoActual = JSON.stringify({ tiene: true, numero: data.numero, usado: data.codigo_usado, codigo: data.codigo });
+    renderConTaquilla(data, data.mensaje);
+  } catch {
+    if (boton) boton.disabled = false;
+    if (estado) {
+      estado.innerHTML = `<div class="aviso error">Error de conexión con el servidor.</div>`;
+    }
+  }
+}
+
+async function devolverTaquilla() {
+  const boton = document.getElementById("btn-devolver");
+  const estado = document.getElementById("estado-taquilla");
+  if (boton) boton.disabled = true;
+
+  try {
+    const resp = await fetch("/api/devolver-taquilla", { method: "POST" });
+    const data = await resp.json();
+    if (resp.ok && data.ok) {
+      estadoActual = JSON.stringify({ tiene: false });
+      renderSinTaquilla("Taquilla devuelta correctamente. Ya puedes pedir otra si lo necesitas.");
+    } else if (estado) {
+      if (boton) boton.disabled = false;
+      estado.innerHTML = `<div class="aviso error">${data.error || "No se pudo devolver la taquilla."}</div>`;
+    }
+  } catch {
+    if (boton) boton.disabled = false;
+  }
+}
+
+async function cargarPanel(silencioso = false) {
+  try {
+    const resp = await fetch("/api/mi-taquilla");
+    if (resp.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+
+    const data = await resp.json();
+    elUsuario.textContent = data.usuario ? `Usuario: ${data.usuario}` : "";
+
+    const nuevoEstado = data.tiene_taquilla
+      ? JSON.stringify({ tiene: true, numero: data.numero, usado: data.codigo_usado, codigo: data.codigo })
+      : JSON.stringify({ tiene: false });
+
+    // Solo actualiza el DOM si es la primera carga o si el estado cambió (por ej. al abrir la taquilla)
+    if (!silencioso || nuevoEstado !== estadoActual) {
+      estadoActual = nuevoEstado;
+      if (data.tiene_taquilla) {
+        renderConTaquilla(data);
+      } else {
+        renderSinTaquilla();
+      }
+    }
+  } catch {
+    // Ignorar errores temporales en refresco automático
+  }
+}
+
+elSalir.addEventListener("click", async () => {
+  await fetch("/api/logout", { method: "POST" });
+  window.location.href = "/login";
+});
+
+cargarPanel(false);
+// Comprueba cada 2 segundos si el código ha sido usado en el terminal de la taquilla
+setInterval(() => cargarPanel(true), 2000);
+</script>
 </body>
 </html>

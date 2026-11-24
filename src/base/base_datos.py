@@ -158,17 +158,19 @@ def crear_taquilla(numero: int) -> bool:
 
 
 def taquilla_libre(ahora: str):
-    """Número de una taquilla sin reserva vigente, o None si todas están ocupadas.
-    Vigente = activa, sin usar y no caducada. Las fechas ISO se comparan como texto.
-    """
+    """Devuelve el número de la primera taquilla libre registrada en la BD o None."""
     conexion = conectar()
     try:
         fila = conexion.execute(
             """SELECT numero FROM taquillas
                WHERE numero NOT IN (
                    SELECT taquilla FROM reservas
-                   WHERE activa = 1 AND usado = 0 AND caduca_en > ?)
-               ORDER BY numero LIMIT 1""", (ahora,)).fetchone()
+                   WHERE activa = 1 AND caduca_en > ?
+               )
+               ORDER BY numero ASC
+               LIMIT 1""",
+            (ahora,),
+        ).fetchone()
         return fila[0] if fila else None
     finally:
         conexion.close()
@@ -188,19 +190,19 @@ def crear_reserva(usuario, taquilla, codigo_cifrado, hash_codigo, caduca_en):
         conexion.close()
 
 
-def reserva_activa(usuario, ahora: str):
-    """Reserva vigente de un usuario:
-    (id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos) o None.
-    """
-    conexion = conectar()
-    try:
-        return conexion.execute(
-            """SELECT id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos
-               FROM reservas
-               WHERE usuario = ? AND activa = 1 AND usado = 0 AND caduca_en > ?
-               ORDER BY id DESC LIMIT 1""", (usuario, ahora)).fetchone()
-    finally:
-        conexion.close()
+"""def reserva_activa(usuario, ahora: str):"""
+"""Reserva vigente de un usuario:
+(id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos) o None.
+"""
+"""conexion = conectar()
+try:
+    return conexion.execute("""
+"""SELECT id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos
+    FROM reservas
+    WHERE usuario = ? AND activa = 1 AND usado = 0 AND caduca_en > ?
+    ORDER BY id DESC LIMIT 1""", """(usuario, ahora)).fetchone()
+finally:
+conexion.close()"""
 
 
 def reserva_de_taquilla(taquilla: int):
@@ -216,6 +218,60 @@ def reserva_de_taquilla(taquilla: int):
     finally:
         conexion.close()
 
+def reserva_activa(usuario, ahora: str):
+    """Reserva vigente de un usuario (activa y no caducada, aunque el código actual ya se haya usado):
+    (id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos) o None."""
+    conexion = conectar()
+    try:
+        return conexion.execute(
+            "SELECT id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos "
+            "FROM reservas WHERE usuario = ? AND activa = 1 AND caduca_en > ?",
+            (usuario, ahora),
+        ).fetchone()
+    finally:
+        conexion.close()
+
+#NUEVAS
+
+def reserva_por_hash(hash_codigo: bytes):
+    """Busca una reserva por el hash de su código:
+    (id, taquilla, caduca_en, usado, intentos, activa) o None."""
+    conexion = conectar()
+    try:
+        return conexion.execute(
+            """SELECT id, taquilla, caduca_en, usado, intentos, activa
+               FROM reservas WHERE hash_codigo = ? ORDER BY id DESC LIMIT 1""",
+            (hash_codigo,),
+        ).fetchone()
+    finally:
+        conexion.close()
+
+def regenerar_codigo_bd(id_reserva, nuevo_codigo_cifrado, nuevo_hash_codigo):
+    """Guarda un nuevo código cifrado, su hash y reactiva el uso (usado=0, intentos=0)."""
+    conexion = conectar()
+    try:
+        conexion.execute(
+            """UPDATE reservas
+               SET codigo_cifrado = ?, hash_codigo = ?, usado = 0, intentos = 0
+               WHERE id = ?""",
+            (nuevo_codigo_cifrado, nuevo_hash_codigo, id_reserva))
+        conexion.commit()
+    finally:
+        conexion.close()
+
+def listar_reservas_activas(ahora: str):
+    """Devuelve todas las reservas activas y no caducadas:
+    lista de (id, taquilla, hash_codigo, caduca_en, usado, intentos, activa)."""
+    conexion = conectar()
+    try:
+        return conexion.execute(
+            """SELECT id, taquilla, hash_codigo, caduca_en, usado, intentos, activa
+               FROM reservas
+               WHERE activa = 1 AND caduca_en > ?""",
+            (ahora,),
+        ).fetchall()
+    finally:
+        conexion.close()
 
 def actualizar_reserva(id_reserva, usado=None, intentos=None, activa=None):
     """Actualiza solo los campos que se pasen (los que no, se dejan como están)."""
