@@ -32,38 +32,82 @@
 const formRegistro = document.getElementById("formulario");
 const mensajesRegistro = document.getElementById("mensajes");
 
+// PEM (SPKI) -> CryptoKey de WebCrypto
+async function importarPublica(pem) {
+  const b64 = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  return crypto.subtle.importKey(
+    "spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
+  );
+}
+
+// Pide clave pública + nonce, cifra {nombre, contrasena, nonce} y devuelve base64
+async function cifrarCredenciales(nombre, contrasena) {
+  const r = await fetch("/api/clave-publica", { cache: "no-store" });
+  const { clave_publica, nonce } = await r.json();
+  const clave = await importarPublica(clave_publica);
+  const bytes = new TextEncoder().encode(JSON.stringify({ nombre, contrasena, nonce }));
+  const cifrado = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "RSA-OAEP" }, clave, bytes)
+  );
+  return btoa(String.fromCharCode(...cifrado));
+}
+
+function mostrarErrores(lista) {
+  const ul = document.createElement("ul");
+  ul.className = "lista-errores";
+  lista.forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+  mensajesRegistro.replaceChildren(ul);
+}
+
 formRegistro.addEventListener("submit", async (e) => {
   e.preventDefault();
   mensajesRegistro.innerHTML = "";
 
+  const nombre = formRegistro.nombre.value.trim();
+  const contrasena = formRegistro.contrasena.value;
+
+  if (contrasena !== formRegistro.confirmar.value) {
+    mostrarErrores(["Las contraseñas no coinciden."]);
+    return;
+  }
+  if (!window.crypto || !crypto.subtle) {
+    mostrarErrores(["El navegador no permite cifrar aquí (usa HTTPS o localhost)."]);
+    return;
+  }
+
   try {
+    let datos;
+    try {
+      datos = await cifrarCredenciales(nombre, contrasena);
+    } catch {
+      mostrarErrores(["No se pudo cifrar la petición (¿usuario o contraseña demasiado largos?)."]);
+      return;
+    }
+
     const resp = await fetch("/api/registro", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        nombre: formRegistro.nombre.value,
-        contrasena: formRegistro.contrasena.value,
-        confirmar: formRegistro.confirmar.value
-      })
+      body: JSON.stringify({ datos })
     });
 
     const data = await resp.json();
 
     if (resp.ok && data.ok) {
       formRegistro.reset();
-      mensajesRegistro.innerHTML = `<p class="exito">${data.mensaje || "Registro correcto. Redirigiendo a iniciar sesión..."}</p>`;
+      const ok = document.createElement("p");
+      ok.className = "exito";
+      ok.textContent = data.mensaje || "Registro correcto. Redirigiendo a iniciar sesión...";
+      mensajesRegistro.replaceChildren(ok);
       setTimeout(() => {
         window.location.href = "/";
       }, 1200);
       return;
     }
 
-    const items = (data.errores || [data.mensaje || "No se pudo completar el registro."])
-      .map(err => `<li>${err}</li>`)
-      .join("");
-    mensajesRegistro.innerHTML = `<ul class="lista-errores">${items}</ul>`;
+    mostrarErrores(data.errores || [data.mensaje || "No se pudo completar el registro."]);
   } catch {
-    mensajesRegistro.innerHTML = `<ul class="lista-errores"><li>Error de conexión con el servidor.</li></ul>`;
+    mostrarErrores(["Error de conexión con el servidor."]);
   }
 });
 </script>

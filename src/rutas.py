@@ -1,6 +1,12 @@
+import base64
+import json
+import secrets
+import time
 import uuid
 from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory, session
+
+from src.base.criptografia import generacion_claves, pub_a_bytes, descifrar_rsa
 
 from src.servicios.usuarios import (
     crear_cuenta,
@@ -31,6 +37,53 @@ app.secret_key = "cambia-esto-por-una-clave-segura" #Hay que usarla para que nad
 
 # Guarda la clave privada en memoria en el servidor vinculada al id de sesión
 CLAVES_EN_MEMORIA = {}
+
+
+# CANAL SEGURO DEL LOGIN (RSA-OAEP + nonce anti-replay)
+# Par RSA efímero: se genera al arrancar el servidor y la privada nunca sale de memoria.
+_PRIV_LOGIN, _PUB_LOGIN = generacion_claves()
+_PUB_LOGIN_PEM = pub_a_bytes(_PUB_LOGIN).decode("ascii")
+
+# nonce -> instante de caducidad. Se guarda en el SERVIDOR (no en la cookie de
+# sesión): una cookie de Flask es firmada pero sin estado, así que un atacante
+# podría reenviar la cookie vieja con el nonce aún dentro y el "borrado" no valdría.
+NONCES_LOGIN = {}
+NONCE_TTL = 120  # segundos
+
+
+def _limpiar_nonces():
+    ahora = time.time()
+    for n in [n for n, caduca in NONCES_LOGIN.items() if caduca < ahora]:
+        NONCES_LOGIN.pop(n, None)
+
+
+@app.get("/api/clave-publica")
+def api_clave_publica():
+    _limpiar_nonces()
+    nonce = secrets.token_hex(16)
+    NONCES_LOGIN[nonce] = time.time() + NONCE_TTL
+    resp = jsonify({"clave_publica": _PUB_LOGIN_PEM, "nonce": nonce})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _abrir_paquete():
+    """Descifra el cuerpo {datos: base64} y consume el nonce.
+    Devuelve (dict, None) si todo va bien o (None, mensaje_de_error)."""
+    body = request.get_json(silent=True) or {}
+    try:
+        cifrado = base64.b64decode(body.get("datos") or "", validate=True)
+        data = json.loads(descifrar_rsa(_PRIV_LOGIN, cifrado).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError
+    except ValueError:  # base64 malo, OAEP inválido, UTF-8 o JSON malformado
+        return None, "Petición inválida."
+
+    # Anti-replay: nonce de un solo uso (pop lo borra) y con caducidad
+    caduca = NONCES_LOGIN.pop(str(data.get("nonce") or ""), None)
+    if caduca is None or caduca < time.time():
+        return None, "Petición caducada o repetida. Inténtalo de nuevo."
+    return data, None
 
 
 def _obtener_clave_privada():
@@ -89,13 +142,13 @@ def estilos_dinamicos():
 
 @app.post("/api/registro")
 def api_registro():
-    data = request.get_json(silent=True) or request.form
+    data, error = _abrir_paquete()
+    if error:
+        return jsonify({"ok": False, "errores": [error]}), 400
     usuario = (data.get("nombre") or "").strip()
     contrasena = data.get("contrasena") or ""
-    confirmar = data.get("confirmar") or ""
-
-    if contrasena != confirmar:
-        return jsonify({"ok": False, "errores": ["Las contraseñas no coinciden."]}), 400
+    # "confirmar" se comprueba en el navegador: no viaja, para que el paquete
+    # quepa en el límite de RSA-OAEP (318 bytes)
 
     try:
         crear_cuenta(usuario, contrasena)
@@ -109,7 +162,11 @@ def api_registro():
 
 @app.post("/api/login")
 def api_login():
-    data = request.get_json(silent=True) or request.form
+    # Solo se acepta el paquete cifrado: sin camino en claro
+    data, error = _abrir_paquete()
+    if error:
+        return jsonify({"ok": False, "mensaje": error}), 400
+
     usuario = (data.get("nombre") or "").strip()
     contrasena = data.get("contrasena") or ""
 

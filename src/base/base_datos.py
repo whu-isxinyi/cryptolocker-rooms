@@ -141,7 +141,7 @@ def crear_taquilla(numero: int) -> bool:
     """Da de alta una taquilla."""
     conexion = conectar()
     try:
-        conexion.execute("INSERT INTO taquillas (numero) VALUES (?)", (numero)) #Cada taquilla tiene un numero asignado
+        conexion.execute("INSERT INTO taquillas (numero) VALUES (?)", (numero,)) #Cada taquilla tiene un numero asignado
         conexion.commit()
         return True
     except sqlite3.IntegrityError:
