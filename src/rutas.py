@@ -1,3 +1,4 @@
+import os
 import base64
 import json
 import secrets
@@ -33,7 +34,7 @@ app = Flask(
     static_folder=str(CARPETA_USUARIO),
     static_url_path="/usuario-estaticos",
 )
-app.secret_key = "cambia-esto-por-una-clave-segura" #Hay que usarla para que nadie manipule el id y asi nadie obtenga la clave privada
+app.secret_key = os.urandom(32) #Hay que usarla para que nadie manipule el id y asi nadie obtenga la clave privada
 
 # Guarda la clave privada en memoria en el servidor vinculada al id de sesión
 CLAVES_EN_MEMORIA = {}
@@ -299,4 +300,4 @@ def api_abrir_taquilla():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(debug=False, port=5050)

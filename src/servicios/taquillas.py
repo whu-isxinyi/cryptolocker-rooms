@@ -78,25 +78,6 @@ def reservar(usuario: str) -> int:
     return taquilla
 
 
-"""def ver_codigo(usuario: str, clave_privada) -> tuple:"""
-"""Descifra el código con la privada del usuario (que está en memoria
-desde el login). Devuelve (taquilla, código)."""
-"""fila = reserva_activa(usuario, _iso(_ahora()))
-if fila is None:
-    raise ReservaError("No tienes ninguna reserva vigente")
-
-# fila = (id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos)
-taquilla, codigo_cifrado = fila[1], fila[2]
-try:
-    codigo = descifrar_rsa(clave_privada, codigo_cifrado).decode("utf-8")
-except ValueError:
-    # OAEP lanza ValueError si el dato fue alterado: se rechaza
-    registrar_evento(f"CODIGO_NO_DESCIFRABLE usuario={usuario}")
-    raise ReservaError("El código almacenado no se puede descifrar")
-
-registrar_evento(f"CODIGO_CONSULTADO usuario={usuario} taquilla={taquilla}")
-return taquilla, codigo"""
-
 def ver_codigo(usuario: str, clave_privada) -> tuple:
     """Descifra el código con la privada del usuario.
     Devuelve (taquilla, codigo, usado)."""
@@ -174,39 +155,6 @@ def abrir_por_codigo(codigo: str) -> int:
     registrar_evento(f"APERTURA_OK taquilla={taquilla}")
     return taquilla
 
-"""def abrir(taquilla: int, codigo: str) -> bool:"""
-"""Lo usa el TERMINAL de la taquilla (no hay sesión ni clave privada).
-Devuelve True si se abre; si no, lanza ReservaError."""
-"""fila = reserva_de_taquilla(taquilla)
-if fila is None:
-    raise ReservaError("Taquilla sin reserva")
-
-id_reserva, hash_codigo, caduca_en, usado, intentos, activa = fila
-
-# El ORDEN de estas comprobaciones importa:
-# 1) ¿Activa y no caducada? (fechas ISO se comparan como texto)
-if not activa or caduca_en <= _iso(_ahora()):
-    raise ReservaError("Reserva caducada o inactiva")
-# 2) ¿Ya usada? -> protección contra REPLAY
-if usado:
-    registrar_evento(f"APERTURA_REPLAY taquilla={taquilla}")
-    raise ReservaError("Código ya utilizado")
-# 3) ¿Demasiados intentos? -> protección contra FUERZA BRUTA (10^8 posibilidades)
-if intentos >= MAX_INTENTOS_CODIGO:
-    raise ReservaError("Demasiados intentos: taquilla bloqueada")
-
-# 4) Validamos el formato y comparamos el hash (PBKDF2, tiempo constante).
-#    Si falla, sumamos un intento ANTES de responder.
-formato_ok = codigo.isdigit() and len(codigo) == LONGITUD_CODIGO
-if not formato_ok or not verificar_hash(codigo, hash_codigo):
-    actualizar_reserva(id_reserva, intentos=intentos + 1)
-    registrar_evento(f"APERTURA_FALLIDA taquilla={taquilla} intento={intentos + 1}")
-    raise ReservaError("Código incorrecto")
-
-# 5) Éxito: se marca como usado (un solo uso) y se abre
-actualizar_reserva(id_reserva, usado=1)
-registrar_evento(f"APERTURA_OK taquilla={taquilla}")
-return True"""
 
 
 def devolver(usuario: str) -> None:

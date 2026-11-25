@@ -146,22 +146,3 @@ def calcular_hmac(clave: bytes, datos: bytes) -> bytes:
     """Devuelve el HMAC-SHA256 (32 bytes) de 'datos' con 'clave'.
     Sin la clave es imposible fabricar una etiqueta válida."""
     return hmac.new(clave, datos, hashlib.sha256).digest()
-
-
-# para comprobar que funcionan las funciones, luego se borran
-if __name__ == "__main__":
-    # comprobar derivar_clave
-    import os
-    sal = os.urandom(TAM_SAL)
-    k1 = derivar_clave("hola", sal)
-    k2 = derivar_clave("hola", sal)
-    k3 = derivar_clave("hola", os.urandom(TAM_SAL))
-    print(k1 == k2, k1 == k3, len(k1))
-
-    # hashear y verificar
-    h1 = hashear("Hola123!")
-    h2 = hashear("Hola123!")
-    print(len(h1))
-    print(h1 == h2)
-    print(verificar_hash("Hola123!", h1))
-    print(verificar_hash("otra", h1))

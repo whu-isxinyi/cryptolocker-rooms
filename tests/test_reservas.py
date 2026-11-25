@@ -1,7 +1,7 @@
 import pytest
 
 from src.base.criptografia import pub_a_bytes
-from src.base.base_datos import leer_auditoria, reserva_activa, taquilla_libre
+from src.base.base_datos import leer_auditoria
 from src.servicios import taquillas
 from src.servicios.taquillas import (
     reservar, ver_codigo, abrir_por_codigo, devolver, ReservaError,
@@ -145,32 +145,37 @@ def test_formato_de_codigo_invalido(codigo):
         abrir_por_codigo(codigo)
 
 
-# ---------- Caducidad (24 horas) ----------
-def test_reserva_caducada_no_tiene_reserva_activa(crear_cliente, sql):
+def test_codigo_caducada(crear_cliente, sql):
     crear_cliente("ana")
     reservar("ana")
-    sql("UPDATE reservas SET caduca_en = ? WHERE usuario = ?", (PASADO, "ana"))
-    assert reserva_activa("ana", "2026-01-01T00:00:00+00:00") is None
-    with pytest.raises(ReservaError):
-        ver_codigo("ana", _privada("ana"))
-
-
-def test_reserva_caducada_libera_taquilla_y_rechaza_codigo(crear_cliente, sql):
-    crear_cliente("ana")
-    taquilla_num = reservar("ana")
     _, codigo, _ = ver_codigo("ana", _privada("ana"))
-    sql("UPDATE reservas SET caduca_en = ? WHERE usuario = ?", (PASADO, "ana"))
-    assert taquilla_libre("2026-01-01T00:00:00+00:00") == taquilla_num
+    sql("UPDATE reservas SET caduca_en = ?", (PASADO,))
     with pytest.raises(ReservaError):
         abrir_por_codigo(codigo)
 
 
-def test_reserva_caducada_permite_volver_a_reservar(crear_cliente, sql):
+def test_reserva_caducada_no_tiene_reserva_activa(crear_cliente, sql):
     crear_cliente("ana")
-    taquilla_1 = reservar("ana")
-    sql("UPDATE reservas SET caduca_en = ? WHERE usuario = ?", (PASADO, "ana"))
-    taquilla_2 = reservar("ana")
-    assert taquilla_2 == taquilla_1
+    reservar("ana")
+    priv = _privada("ana")
+    sql("UPDATE reservas SET caduca_en = ?", (PASADO,))
+
+    with pytest.raises(ReservaError):
+        ver_codigo("ana", priv)
+
+
+def test_reserva_caducada_libera_taquilla_y_rechaza_codigo(crear_cliente, sql):
+    crear_cliente("ana")
+    crear_cliente("luis")
+    taquilla = reservar("ana")
+    _, codigo, _ = ver_codigo("ana", _privada("ana"))
+    sql("UPDATE reservas SET caduca_en = ?", (PASADO,))
+
+    # Al estar caducada, la misma taquilla vuelve a estar libre para otro usuario
+    assert reservar("luis") == taquilla
+    # Y el código antiguo es rechazado
+    with pytest.raises(ReservaError):
+        abrir_por_codigo(codigo)
 
 
 # ---------- Límite de 3 intentos ----------

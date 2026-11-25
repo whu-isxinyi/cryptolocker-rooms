@@ -15,7 +15,6 @@ habría que reescribirla para cada interfaz.
 """
 import re
 from datetime import datetime, timedelta, timezone
-from getpass import getpass
 
 from cryptography.exceptions import InvalidTag
 from src.servicios.auditoria import registrar_evento
@@ -166,32 +165,3 @@ def autenticar(usuario: str, contrasena: str):
     return usuario, rol, cargar_priv(priv_bytes)
 
 
-def registrar():
-    """Registro interactivo por consola."""
-    usuario = input("Nombre de usuario:\n").strip()   # strip quita espacios sobrantes
-    contrasena = getpass("Contraseña: ")              # getpass no muestra lo que se escribe
-    if getpass("Repite la contraseña: ") != contrasena:
-        print("Las contraseñas no coinciden")
-        return
-    try:
-        crear_cuenta(usuario, contrasena)
-        print("Registro correcto, pendiente de aprobación del administrador")
-    except DatosInvalidos as e:
-        # El texto de la excepción ya explica el motivo ("Falta un número"...)
-        print(e)
-
-
-def iniciar_sesion():
-    """Login interactivo. Devuelve (usuario, rol, clave_privada) o None."""
-    usuario = input("Nombre de usuario:\n").strip()
-    contrasena = getpass("Contraseña: ")
-    try:
-        sesion = autenticar(usuario, contrasena)
-        print("Login correcto")
-        return sesion
-    except CuentaBloqueada:
-        print(f"Cuenta bloqueada. Vuelve a intentarlo en {MINUTOS_BLOQUEO} minutos")
-    except CredencialesIncorrectas:
-        # Mismo mensaje para usuario inexistente, contraseña mala o BD manipulada
-        print("Credenciales incorrectas")
-    return None
