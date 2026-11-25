@@ -1,7 +1,7 @@
 import pytest
 
 from src.base.criptografia import pub_a_bytes
-from src.base.base_datos import leer_auditoria
+from src.base.base_datos import leer_auditoria, reserva_activa, taquilla_libre
 from src.servicios import taquillas
 from src.servicios.taquillas import (
     reservar, ver_codigo, abrir_por_codigo, devolver, ReservaError,
@@ -145,42 +145,33 @@ def test_formato_de_codigo_invalido(codigo):
         abrir_por_codigo(codigo)
 
 
-def test_codigo_caducada(crear_cliente, sql):
+# ---------- Caducidad (24 horas) ----------
+def test_reserva_caducada_no_tiene_reserva_activa(crear_cliente, sql):
     crear_cliente("ana")
     reservar("ana")
+    sql("UPDATE reservas SET caduca_en = ? WHERE usuario = ?", (PASADO, "ana"))
+    assert reserva_activa("ana", "2026-01-01T00:00:00+00:00") is None
+    with pytest.raises(ReservaError):
+        ver_codigo("ana", _privada("ana"))
+
+
+def test_reserva_caducada_libera_taquilla_y_rechaza_codigo(crear_cliente, sql):
+    crear_cliente("ana")
+    taquilla_num = reservar("ana")
     _, codigo, _ = ver_codigo("ana", _privada("ana"))
-    sql("UPDATE reservas SET caduca_en = ?", (PASADO,))
+    sql("UPDATE reservas SET caduca_en = ? WHERE usuario = ?", (PASADO, "ana"))
+    assert taquilla_libre("2026-01-01T00:00:00+00:00") == taquilla_num
     with pytest.raises(ReservaError):
         abrir_por_codigo(codigo)
 
-def test_reserva_caducada_no_tiene_reserva_activa(entorno_taquillas):
-    usuario = entorno_taquillas["usuario"]
-    password = entorno_taquillas["password"]
 
-    taquillas_srv.reservar(usuario)
-    _, _, clave_priv = usuarios_srv.autenticar(usuario, password)
-    _poner_caducidad(entorno_taquillas["ruta_db"], usuario, horas_delta=-25)
+def test_reserva_caducada_permite_volver_a_reservar(crear_cliente, sql):
+    crear_cliente("ana")
+    taquilla_1 = reservar("ana")
+    sql("UPDATE reservas SET caduca_en = ? WHERE usuario = ?", (PASADO, "ana"))
+    taquilla_2 = reservar("ana")
+    assert taquilla_2 == taquilla_1
 
-    ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    assert bd.reserva_activa(usuario, ahora) is None
-    with pytest.raises(taquillas_srv.ReservaError):
-        taquillas_srv.ver_codigo(usuario, clave_priv)
-
-
-def test_reserva_caducada_libera_taquilla_y_rechaza_codigo(entorno_taquillas):
-    usuario = entorno_taquillas["usuario"]
-    password = entorno_taquillas["password"]
-
-    taquilla = taquillas_srv.reservar(usuario)
-    _, _, clave_priv = usuarios_srv.autenticar(usuario, password)
-    _, codigo, _ = taquillas_srv.ver_codigo(usuario, clave_priv)
-
-    _poner_caducidad(entorno_taquillas["ruta_db"], usuario, horas_delta=-25)
-
-    ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    assert bd.taquilla_libre(ahora) == taquilla
-    with pytest.raises(taquillas_srv.ReservaError):
-        taquillas_srv.abrir_por_codigo(codigo)
 
 # ---------- Límite de 3 intentos ----------
 # Estos tests se activan solos cuando exista taquillas.abrir(taquilla, codigo).
