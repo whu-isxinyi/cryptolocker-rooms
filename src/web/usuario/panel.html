@@ -36,18 +36,38 @@ const elZona = document.getElementById("zona");
 
 let estadoActual = null; // Para no re-renderizar si no hay cambios
 
+// Helpers: todo texto dinámico entra con textContent (nunca se interpreta como HTML)
+function crear(tag, clase, texto) {
+  const e = document.createElement(tag);
+  if (clase) e.className = clase;
+  if (texto !== undefined && texto !== null) e.textContent = texto;
+  return e;
+}
+
+function crearBoton(id, texto, onClick) {
+  const b = crear("button", null, texto);
+  b.type = "button";
+  b.id = id;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function mostrarAviso(contenedor, texto, clase = "aviso") {
+  contenedor.replaceChildren(crear("div", clase, texto));
+}
+
 function renderSinTaquilla(mensajeError = "") {
   elPuerta.classList.add("vacia");
   elNumero.textContent = "—";
   elPlaca.textContent = "Sin asignar";
 
-  elZona.innerHTML = `
-    ${mensajeError ? `<div class="aviso error">${mensajeError}</div>` : `<div class="aviso">No tienes ninguna reserva vigente.</div>`}
-    <button type="button" id="btn-pedir">Pedir taquilla</button>
-    <div id="estado-taquilla"></div>
-  `;
+  const aviso = mensajeError
+    ? crear("div", "aviso error", mensajeError)
+    : crear("div", "aviso", "No tienes ninguna reserva vigente.");
+  const estado = crear("div");
+  estado.id = "estado-taquilla";
 
-  document.getElementById("btn-pedir").addEventListener("click", pedirTaquilla);
+  elZona.replaceChildren(aviso, crearBoton("btn-pedir", "Pedir taquilla", pedirTaquilla), estado);
 }
 
 function renderConTaquilla(datos, mensajeOk = "") {
@@ -58,40 +78,49 @@ function renderConTaquilla(datos, mensajeOk = "") {
   elNumero.textContent = datos.numero ?? "—";
   elPlaca.textContent = textoPlaca;
 
-  const avisoSuperior = mensajeOk
-    ? `<div class="aviso ok">${mensajeOk}</div>`
-    : (usado ? `<div class="aviso error">Código consumido al abrir la taquilla. Genera uno nuevo para volver a entrar.</div>` : "");
+  const items = [];
 
-  const bloqueCodigo = usado
-    ? `<p class="k">Código actual (ya utilizado):</p>
-       <div class="pin" style="opacity: 0.5;">········</div>
-       <button type="button" id="btn-regenerar" style="margin-bottom: 10px;">Generar nuevo código</button>`
-    : `<p class="k">Código descifrado de tu taquilla:</p>
-       <div class="pin">${datos.codigo}</div>`;
-
-  elZona.innerHTML = `
-    ${avisoSuperior}
-    ${bloqueCodigo}
-    <ul class="lista">
-      <li><span class="k">Taquilla:</span> #${datos.numero}</li>
-      <li><span class="k">Estado:</span> ${textoPlaca}</li>
-    </ul>
-    <button type="button" id="btn-devolver">Devolver taquilla</button>
-    <div id="estado-taquilla"></div>
-  `;
-
-  const btnRegenerar = document.getElementById("btn-regenerar");
-  if (btnRegenerar) {
-    btnRegenerar.addEventListener("click", regenerarCodigo);
+  if (mensajeOk) {
+    items.push(crear("div", "aviso ok", mensajeOk));
+  } else if (usado) {
+    items.push(crear("div", "aviso error",
+      "Código consumido al abrir la taquilla. Genera uno nuevo para volver a entrar."));
   }
-  document.getElementById("btn-devolver").addEventListener("click", devolverTaquilla);
+
+  if (usado) {
+    items.push(crear("p", "k", "Código actual (ya utilizado):"));
+    const pin = crear("div", "pin", "········");
+    pin.style.opacity = "0.5";
+    items.push(pin);
+    const btnReg = crearBoton("btn-regenerar", "Generar nuevo código", regenerarCodigo);
+    btnReg.style.marginBottom = "10px";
+    items.push(btnReg);
+  } else {
+    items.push(crear("p", "k", "Código descifrado de tu taquilla:"));
+    items.push(crear("div", "pin", datos.codigo));
+  }
+
+  const lista = crear("ul", "lista");
+  const liTaq = crear("li");
+  liTaq.append(crear("span", "k", "Taquilla:"), ` #${datos.numero}`);
+  const liEst = crear("li");
+  liEst.append(crear("span", "k", "Estado:"), ` ${textoPlaca}`);
+  lista.append(liTaq, liEst);
+  items.push(lista);
+
+  items.push(crearBoton("btn-devolver", "Devolver taquilla", devolverTaquilla));
+  const estado = crear("div");
+  estado.id = "estado-taquilla";
+  items.push(estado);
+
+  elZona.replaceChildren(...items);
 }
 
 async function pedirTaquilla() {
   const boton = document.getElementById("btn-pedir");
   const estado = document.getElementById("estado-taquilla");
   if (boton) boton.disabled = true;
-  if (estado) estado.innerHTML = `<div class="aviso">Solicitando taquilla y descifrando código...</div>`;
+  if (estado) mostrarAviso(estado, "Solicitando taquilla y descifrando código...");
 
   try {
     const resp = await fetch("/api/pedir-taquilla", { method: "POST" });
@@ -100,7 +129,7 @@ async function pedirTaquilla() {
     if (!resp.ok || !data.ok) {
       if (boton) boton.disabled = false;
       if (estado) {
-        estado.innerHTML = `<div class="aviso error">${data.error || "No se pudo reservar la taquilla."}</div>`;
+        mostrarAviso(estado, data.error || "No se pudo reservar la taquilla.", "aviso error");
       }
       return;
     }
@@ -110,7 +139,7 @@ async function pedirTaquilla() {
   } catch {
     if (boton) boton.disabled = false;
     if (estado) {
-      estado.innerHTML = `<div class="aviso error">Error de conexión con el servidor.</div>`;
+      mostrarAviso(estado, "Error de conexión con el servidor.", "aviso error");
     }
   }
 }
@@ -119,7 +148,7 @@ async function regenerarCodigo() {
   const boton = document.getElementById("btn-regenerar");
   const estado = document.getElementById("estado-taquilla");
   if (boton) boton.disabled = true;
-  if (estado) estado.innerHTML = `<div class="aviso">Generando y descifrando nuevo código...</div>`;
+  if (estado) mostrarAviso(estado, "Generando y descifrando nuevo código...");
 
   try {
     const resp = await fetch("/api/regenerar-codigo", { method: "POST" });
@@ -128,7 +157,7 @@ async function regenerarCodigo() {
     if (!resp.ok || !data.ok) {
       if (boton) boton.disabled = false;
       if (estado) {
-        estado.innerHTML = `<div class="aviso error">${data.error || "No se pudo regenerar el código."}</div>`;
+        mostrarAviso(estado, data.error || "No se pudo regenerar el código.", "aviso error");
       }
       return;
     }
@@ -138,7 +167,7 @@ async function regenerarCodigo() {
   } catch {
     if (boton) boton.disabled = false;
     if (estado) {
-      estado.innerHTML = `<div class="aviso error">Error de conexión con el servidor.</div>`;
+      mostrarAviso(estado, "Error de conexión con el servidor.", "aviso error");
     }
   }
 }
@@ -156,7 +185,7 @@ async function devolverTaquilla() {
       renderSinTaquilla("Taquilla devuelta correctamente. Ya puedes pedir otra si lo necesitas.");
     } else if (estado) {
       if (boton) boton.disabled = false;
-      estado.innerHTML = `<div class="aviso error">${data.error || "No se pudo devolver la taquilla."}</div>`;
+      mostrarAviso(estado, data.error || "No se pudo devolver la taquilla.", "aviso error");
     }
   } catch {
     if (boton) boton.disabled = false;

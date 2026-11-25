@@ -38,6 +38,27 @@ function mostrarMensaje(texto, clase) {
   mensajesLogin.appendChild(p);
 }
 
+// PEM (SPKI) -> CryptoKey de WebCrypto
+async function importarPublica(pem) {
+  const b64 = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  return crypto.subtle.importKey(
+    "spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
+  );
+}
+
+// Pide clave pública + nonce, cifra {nombre, contrasena, nonce} y devuelve base64
+async function cifrarCredenciales(nombre, contrasena) {
+  const r = await fetch("/api/clave-publica", { cache: "no-store" });
+  const { clave_publica, nonce } = await r.json();
+  const clave = await importarPublica(clave_publica);
+  const bytes = new TextEncoder().encode(JSON.stringify({ nombre, contrasena, nonce }));
+  const cifrado = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "RSA-OAEP" }, clave, bytes)
+  );
+  return btoa(String.fromCharCode(...cifrado));
+}
+
 formLogin.addEventListener("submit", async (e) => {
   e.preventDefault();
   mensajesLogin.innerHTML = "";
@@ -51,11 +72,24 @@ formLogin.addEventListener("submit", async (e) => {
     return;
   }
 
+  if (!window.crypto || !crypto.subtle) {
+    mostrarMensaje("El navegador no permite cifrar aquí (usa HTTPS o localhost).", "error");
+    return;
+  }
+
   try {
+    let datos;
+    try {
+      datos = await cifrarCredenciales(nombre, contrasena);
+    } catch {
+      mostrarMensaje("No se pudo cifrar la petición (¿usuario o contraseña demasiado largos?).", "error");
+      return;
+    }
+
     const resp = await fetch("/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nombre, contrasena })
+      body: JSON.stringify({ datos })
     });
 
     const data = await resp.json();

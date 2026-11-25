@@ -64,7 +64,7 @@ def main():
         return
 
     try:
-        cantidad = int(input("¿Cuántas taquillas crear? (1-500, por defecto 10): ") or 10)
+        cantidad = int(input("¿Cuántas taquillas quieres administrar? (1-500): ") or 10)
     except ValueError:
         print("Número no válido")
         return
