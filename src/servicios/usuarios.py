@@ -2,11 +2,11 @@
 
 El archivo está dividido en dos capas:
 
-  - LÓGICA (crear_cuenta, autenticar): NO usa input() ni print().
+- LÓGICA (crear_cuenta, autenticar): NO usa input() ni print().
     Recibe parámetros, hace el trabajo y, si algo falla, lanza una excepción.
     La pueden reutilizar la consola, la web y los tests.
 
-  - CONSOLA (registrar, iniciar_sesion): pide datos con input()/getpass()
+- CONSOLA (registrar, iniciar_sesion): pide datos con input()/getpass()
     y muestra mensajes con print(). Solo llama a la capa de lógica.
 
 ¿Por qué separarlo? Una página web no puede usar input(), y los tests
@@ -14,6 +14,7 @@ automáticos tampoco. Si la lógica estuviera mezclada con input/print,
 habría que reescribirla para cada interfaz.
 """
 import re
+from datetime import datetime, timedelta, timezone
 from getpass import getpass
 
 from cryptography.exceptions import InvalidTag
@@ -21,10 +22,12 @@ from src.servicios.auditoria import registrar_evento
 from src.base.criptografia import (hashear, verificar_hash, generacion_claves,
                                    priv_a_bytes, pub_a_bytes, cargar_priv,
                                    proteger_con_contrasena, abrir_con_contrasena)
-from src.base.base_datos import crear_usuario, obtener_usuario, actualizar_intentos
+from src.base.base_datos import (crear_usuario, obtener_usuario, actualizar_intentos,
+                                 establecer_bloqueo, obtener_bloqueo)
 
 #numeros de contraseñas fallidas 
 MAX_INTENTOS = 5
+MINUTOS_BLOQUEO = 15
 
 """# NUEVO: hash de relleno para el login de usuarios que NO existen.
 # Si el usuario no existe, la versión antigua respondía al instante; si existía,
@@ -114,44 +117,53 @@ def crear_cuenta(usuario: str, contrasena: str, rol: str = "CLIENTE") -> None:
         raise DatosInvalidos("Ese usuario ya existe")
 
 
+def _ahora_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 def autenticar(usuario: str, contrasena: str):
     """Comprueba las credenciales.
-    Si son correctas devuelve (usuario, rol, clave_privada). 
+    Si son correctas devuelve (usuario, rol, clave_privada).
     La clave privada solo vive en memoria.
     Si no, lanza CredencialesIncorrectas o CuentaBloqueada."""
 
     fila = obtener_usuario(usuario)
 
-    # CASO 1: el usuario no existe.
-    # ANTES: se imprimía y se devolvía al instante.
-    # AHORA: gastamos el mismo tiempo que si existiera (hash falso) y lanzamos
-    # el MISMO error que para una contraseña mala, para no revelar si existe.
+    # Usuario inexistente: gastamos el mismo tiempo y damos el mismo error
     if fila is None:
         verificar_hash(contrasena, HASH_FALSO)
-        raise CredencialesIncorrectas() #???
-
-    #Desempaquetamos las 5 columnas que devuelve obtener_usuario.
-    hash_, intentos, priv_cifrada, _pub, rol = fila
-
-    #Cuenta bloqueada, se rechaza sin comprobar la contraseña.
-    if intentos >= MAX_INTENTOS:
-        raise CuentaBloqueada() #Muy fuerte
-
-    #Contraseña incorrecta, se suma un intento y se rechaza.
-    if not verificar_hash(contrasena, hash_):
-        actualizar_intentos(usuario, intentos + 1)
         raise CredencialesIncorrectas()
 
-    #Abrir la privada con AES-GCM, en caso de que la clave este manipulada se manda un InvalidTag
+    hash_, intentos, priv_cifrada, _pub, rol = fila
+    ahora = _ahora_iso()
+
+    # Bloqueo temporal: las fechas ISO en UTC se comparan como texto
+    hasta = obtener_bloqueo(usuario)
+    if hasta:
+        if hasta > ahora:
+            raise CuentaBloqueada()
+        # El bloqueo ya ha caducado: se reinicia todo y se permite probar de nuevo
+        actualizar_intentos(usuario, 0)
+        establecer_bloqueo(usuario, None)
+        intentos = 0
+
+    # Contraseña incorrecta: se suma un intento y, al llegar al máximo, se bloquea
+    if not verificar_hash(contrasena, hash_):
+        intentos += 1
+        actualizar_intentos(usuario, intentos)
+        if intentos >= MAX_INTENTOS:
+            fin = datetime.now(timezone.utc) + timedelta(minutes=MINUTOS_BLOQUEO)
+            establecer_bloqueo(usuario, fin.isoformat(timespec="seconds"))
+        raise CredencialesIncorrectas()
+
+    # Abrir la privada con AES-GCM; si está manipulada lanza InvalidTag
     try:
         priv_bytes = abrir_con_contrasena(priv_cifrada, contrasena, _aad_priv(usuario))
     except InvalidTag:
         raise CredencialesIncorrectas()
 
-    # Cuando este todo correcto ponemos el contador de fallos a 0 y devolvemos la privada.
     actualizar_intentos(usuario, 0)
     return usuario, rol, cargar_priv(priv_bytes)
-
 
 
 def registrar():
@@ -178,7 +190,7 @@ def iniciar_sesion():
         print("Login correcto")
         return sesion
     except CuentaBloqueada:
-        print("Cuenta bloqueada por demasiados intentos fallidos")
+        print(f"Cuenta bloqueada. Vuelve a intentarlo en {MINUTOS_BLOQUEO} minutos")
     except CredencialesIncorrectas:
         # Mismo mensaje para usuario inexistente, contraseña mala o BD manipulada
         print("Credenciales incorrectas")

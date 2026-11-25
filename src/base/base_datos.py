@@ -26,6 +26,7 @@ def conectar():
         firma_clave_publica BLOB,
         rol TEXT NOT NULL DEFAULT 'CLIENTE',
         intentos_fallidos INTEGER NOT NULL DEFAULT 0,
+        bloqueado_hasta TEXT,
         creado_en TEXT DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -101,6 +102,30 @@ def actualizar_intentos(usuario, intentos):
         conexion.close()
 
 
+def establecer_bloqueo(usuario, hasta):
+    """Guarda hasta cuándo está bloqueada la cuenta (fecha ISO) o None para quitarlo."""
+    conexion = conectar()
+    try:
+        conexion.execute(
+            "UPDATE usuarios SET bloqueado_hasta = ? WHERE usuario = ?",
+            (hasta, usuario))
+        conexion.commit()
+    finally:
+        conexion.close()
+
+
+def obtener_bloqueo(usuario):
+    """Fecha ISO hasta la que está bloqueada la cuenta, o None."""
+    conexion = conectar()
+    try:
+        fila = conexion.execute(
+            "SELECT bloqueado_hasta FROM usuarios WHERE usuario = ?",
+            (usuario,)).fetchone()
+        return fila[0] if fila else None
+    finally:
+        conexion.close()
+
+
 def listar_pendientes():
     """Usuarios cuya clave pública aún no ha firmado el admin."""
     conexion = conectar()
@@ -141,7 +166,7 @@ def crear_taquilla(numero: int) -> bool:
     """Da de alta una taquilla."""
     conexion = conectar()
     try:
-        conexion.execute("INSERT INTO taquillas (numero) VALUES (?)", (numero)) #Cada taquilla tiene un numero asignado
+        conexion.execute("INSERT INTO taquillas (numero) VALUES (?)", (numero,)) #Cada taquilla tiene un numero asignado
         conexion.commit()
         return True
     except sqlite3.IntegrityError:
