@@ -27,7 +27,7 @@ app = Flask(
     static_folder=str(CARPETA_USUARIO),
     static_url_path="/usuario-estaticos",
 )
-app.secret_key = "cambia-esto-por-una-clave-segura"
+app.secret_key = "cambia-esto-por-una-clave-segura" #Hay que usarla para que nadie manipule el id y asi nadie obtenga la clave privada
 
 # Guarda la clave privada en memoria en el servidor vinculada al id de sesión
 CLAVES_EN_MEMORIA = {}
