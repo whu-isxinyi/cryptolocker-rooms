@@ -1,148 +1,156 @@
-# Modulo de primitivas criptograficas: PBKDF2, AES-GCM, RSA, sales y nonces.
+"""
+Primitivas criptográficas: PBKDF2, AES-GCM, RSA-OAEP, RSA-PSS y HMAC.
+"""
 import os
 import hmac
+import hashlib
+
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-import hashlib
-
 
 ITERACIONES = 600000
-TAM_CLAVE = 32 # clave AES-256 tiene 256 bits: 256/8=32 bytes
-TAM_SAL = 16 #bytes
-TAM_NONCE= 12
+TAM_CLAVE = 32         # 256 bits para AES-256
+TAM_SAL = 16
+TAM_NONCE = 12         # tamaño recomendado para AES-GCM
 RSA_BITS = 3072
- 
-#HASH
+
+
+# PBKDF2
+
 def derivar_clave(contrasena: str, sal: bytes) -> bytes:
-    """
-    derivar_clave convierte una contraseña en una clave de 32 bytes usando una sal.
-    La usaremos para comprobar el login y proteger la clave privada con AES-GCM.
-    Si le das la misma contraseña y la misma sal, sale siempre la misma clave
-    """
+    """Deriva una clave de 32 bytes con PBKDF2-HMAC-SHA256."""
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
         length=TAM_CLAVE,
         salt=sal,
         iterations=ITERACIONES,
     )
-    return kdf.derive(contrasena.encode("utf-8")) # convertimos el texto de la contraseña a bytes UTF-8
+    return kdf.derive(contrasena.encode("utf-8"))
+
 
 def hashear(mensaje: str) -> bytes:
-    # 1. generar una sal aleatoria
+    """Genera sal aleatoria y devuelve sal (16 B) + hash PBKDF2 (32 B)."""
     sal = os.urandom(TAM_SAL)
-    # 2. derivar el hash con esa sal
     hash_ = derivar_clave(mensaje, sal)
-    return sal + hash_ # guardamos sal y el hash juntos en un solo bloque de bytes, para no poner dos columnas
+    return sal + hash_
+
 
 def verificar_hash(mensaje: str, almacenado: bytes) -> bool:
-    # 1. separar la sal (los primeros TAM_SAL bytes) y el hash (el resto)
+    """Verifica un texto contra un bloque sal + hash guardado."""
     sal = almacenado[:TAM_SAL]
     hash_esperado = almacenado[TAM_SAL:]
-    # 2. recalcular el hash con la contraseña que nos dan
     hash_calculado = derivar_clave(mensaje, sal)
-    # 3. comparar en tiempo constante
-    return hmac.compare_digest(hash_calculado, hash_esperado) 
+    return hmac.compare_digest(hash_calculado, hash_esperado)
 
 
-#AES
+# AES-GCM
 
 def cifrado_AES(mensaje: bytes, clave: bytes, aad: bytes) -> bytes:
+    """Cifra con AES-GCM y devuelve nonce (12 B) + texto cifrado con el tag."""
     nonce = os.urandom(TAM_NONCE)
-    aesgcm = AESGCM(clave)
-    return nonce + aesgcm.encrypt(nonce, mensaje, aad) # guardamos nonce y el cifrado juntos en un solo bloque de bytes, para no poner dos columnas
+    return nonce + AESGCM(clave).encrypt(nonce, mensaje, aad)
 
 
 def descifrado_AES(clave: bytes, almacenado: bytes, aad: bytes) -> bytes:
+    """Descifra con AES-GCM. Lanza InvalidTag si la clave, el AAD o los datos fallan."""
     nonce = almacenado[:TAM_NONCE]
-    texto_cifrado=almacenado[TAM_NONCE:]
-    aesgcm = AESGCM(clave)
-    return aesgcm.decrypt(nonce, texto_cifrado, aad)
+    texto_cifrado = almacenado[TAM_NONCE:]
+    return AESGCM(clave).decrypt(nonce, texto_cifrado, aad)
+
 
 def proteger_con_contrasena(dato: bytes, contrasena: str, aad: bytes) -> bytes:
-    """Sal B -> clave AES desde la contraseña -> cifra.
-    Devuelve sal + nonce + cifrado + tag. La clave AES no se guarda."""
-    bloque = hashear(contrasena)          # sal(16) + hash(32)
+    """Cifra un dato derivando la clave AES desde la contraseña.
+    Devuelve sal (16 B) + nonce (12 B) + cifrado + tag."""
+    bloque = hashear(contrasena)
     sal, clave = bloque[:TAM_SAL], bloque[TAM_SAL:]
     return sal + cifrado_AES(dato, clave, aad)
 
+
 def abrir_con_contrasena(bloque: bytes, contrasena: str, aad: bytes) -> bytes:
-    """Inversa de proteger_con_contrasena. Lanza InvalidTag si falla."""
+    """Descifra un bloque protegido con proteger_con_contrasena."""
     sal, resto = bloque[:TAM_SAL], bloque[TAM_SAL:]
     clave = derivar_clave(contrasena, sal)
     return descifrado_AES(clave, resto, aad)
 
 
-
-# RSA
+# RSA: claves
 
 def generacion_claves():
-    clave_priv = rsa.generate_private_key(public_exponent=65537, key_size=3072) 
-    clave_public = clave_priv.public_key() 
-    return clave_priv, clave_public
+    """Genera un par de claves RSA de 3072 bits."""
+    clave_priv = rsa.generate_private_key(public_exponent=65537, key_size=RSA_BITS)
+    return clave_priv, clave_priv.public_key()
 
 
 def priv_a_bytes(priv) -> bytes:
-    """PEM sin cifrar: SOLO para cifrarlo enseguida con AES-GCM."""
+    """Serializa la clave privada a PEM (PKCS8)."""
     return priv.private_bytes(serialization.Encoding.PEM,
                               serialization.PrivateFormat.PKCS8,
                               serialization.NoEncryption())
 
 
 def pub_a_bytes(pub) -> bytes:
+    """Serializa la clave pública a PEM."""
     return pub.public_bytes(serialization.Encoding.PEM,
                             serialization.PublicFormat.SubjectPublicKeyInfo)
 
 
 def cargar_priv(pem: bytes):
+    """Carga una clave privada desde formato PEM."""
     return serialization.load_pem_private_key(pem, password=None)
 
 
 def cargar_pub(pem: bytes):
+    """Carga una clave pública desde formato PEM."""
     return serialization.load_pem_public_key(pem)
 
 
-
 # RSA-PSS: firma digital
+
 def _pss():
     return padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32)
 
 
 def firmar(priv, datos: bytes) -> bytes:
+    """Firma los datos con la clave privada usando RSA-PSS."""
     return priv.sign(datos, _pss(), hashes.SHA256())
 
 
 def verificar_firma(pub, firma: bytes, datos: bytes) -> bool:
-    """True si es válida; False si está alterada o es inválida (no lanza)."""
+    """Comprueba una firma RSA-PSS. Devuelve False si no es válida."""
     try:
         pub.verify(firma, datos, _pss(), hashes.SHA256())
         return True
     except InvalidSignature:
         return False
 
+
 def datos_a_firmar(usuario: str, pub_bytes: bytes) -> bytes:
-    """Definimos lo firmado. '|' separa los campos de usuario y clave publica."""  
-    return usuario.encode("utf-8") + b"|" + pub_bytes 
+    """Construye el bloque canónico (usuario|clave_publica) que firma el admin."""
+    return usuario.encode("utf-8") + b"|" + pub_bytes
 
 
-# RSA-OAEP: cifrado asimétrico (para el código de la taquilla)
+# RSA-OAEP: cifrado asimétrico
+
 def _oaep():
     return padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
                         algorithm=hashes.SHA256(), label=None)
 
 
 def cifrar_rsa(pub, datos: bytes) -> bytes:
+    """Cifra con la clave pública usando RSA-OAEP."""
     return pub.encrypt(datos, _oaep())
 
 
 def descifrar_rsa(priv, cifrado: bytes) -> bytes:
-    """Lanza ValueError si el cifrado fue alterado o la clave no corresponde."""
+    """Descifra con la clave privada usando RSA-OAEP."""
     return priv.decrypt(cifrado, _oaep())
 
-# HMAC-SHA256: etiqueta de autenticación (se usa en el historial de auditoría)
+
+# HMAC-SHA256
+
 def calcular_hmac(clave: bytes, datos: bytes) -> bytes:
-    """Devuelve el HMAC-SHA256 (32 bytes) de 'datos' con 'clave'.
-    Sin la clave es imposible fabricar una etiqueta válida."""
+    """Calcula el tag HMAC-SHA256 (32 bytes)."""
     return hmac.new(clave, datos, hashlib.sha256).digest()

@@ -8,7 +8,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory, session
 
 from src.base.criptografia import generacion_claves, pub_a_bytes, descifrar_rsa
-
+from src.servicios.auditoria import registrar_evento
 from src.servicios.usuarios import (
     crear_cuenta,
     autenticar,
@@ -36,19 +36,25 @@ app = Flask(
     static_folder=str(CARPETA_USUARIO),
     static_url_path="/usuario-estaticos",
 )
-app.secret_key = os.urandom(32) #Nadie manipule el id y asi nadie obtenga la clave privada
+app.secret_key = os.urandom(32) #Hay que usarla para que nadie manipule el id y asi nadie obtenga la clave privada
 
 # Guarda la clave privada en memoria en el servidor vinculada al id de sesión
 CLAVES_EN_MEMORIA = {}
 
 
-# Canal seguro (RSA-OAEP + nonce anti-replay)
-# Claves RSA se generan al arrancar el servidor y la privada nunca sale de memoria.
+# CANAL SEGURO DEL LOGIN (RSA-OAEP + nonce anti-replay)
+# Par RSA efímero: se genera al arrancar el servidor y la privada nunca sale de memoria.
 _PRIV_LOGIN, _PUB_LOGIN = generacion_claves()
 _PUB_LOGIN_PEM = pub_a_bytes(_PUB_LOGIN).decode("ascii")
 
 NONCES_LOGIN = {}
-NONCE_TTL = 120  # segundos
+NONCE_TTL = 120
+
+# Control de fuerza bruta en el terminal por IP
+# ip -> {"fallos": int, "bloqueado_hasta": float}
+INTENTOS_TERMINAL = {}
+MAX_INTENTOS_TERMINAL = 3
+SEGUNDOS_BLOQUEO_TERMINAL = 300
 
 #Comparamos que el nonce no haya caducado con la marca temporal actual y lo limpia
 def _limpiar_nonces():
@@ -69,7 +75,9 @@ def api_clave_publica():
 
 #Descifra el paquete enviado por el navegador
 def _abrir_paquete():
-    body = request.get_json(silent=True) or {}  #Comprueba que los datos sean JSON sino devuelve un diccionario vacio
+    """Descifra el cuerpo {datos: base64} y consume el nonce.
+    Devuelve (dict, None) si todo va bien o (None, mensaje_de_error)."""
+    body = request.get_json(silent=True) or {}
     try:
         cifrado = base64.b64decode(body.get("datos") or "", validate=True) #SAca los datos y lo pasa a bytes
         data = json.loads(descifrar_rsa(_PRIV_LOGIN, cifrado).decode("utf-8")) #Descifra los bytes
@@ -78,7 +86,7 @@ def _abrir_paquete():
     except ValueError:
         return None, "Petición inválida."
 
-    # nonce de un solo uso y con caducidad
+    # Anti-replay: nonce de un solo uso (pop lo borra) y con caducidad
     caduca = NONCES_LOGIN.pop(str(data.get("nonce") or ""), None)
     if caduca is None or caduca < time.time():
         return None, "Petición caducada o repetida. Inténtalo de nuevo."
@@ -92,7 +100,7 @@ def _obtener_clave_privada():
     return CLAVES_EN_MEMORIA.get(sid)
 
 
-# VISTAS HTML Y CSS (USUARIO Y TAQUILLA)
+# VISTAS HTML Y CSS
 
 @app.get("/")
 @app.get("/iniciar_sesion.html")
@@ -130,7 +138,7 @@ def estilos_taquilla():
 
 @app.get("/estilos.css")
 def estilos_dinamicos():
-    # Si la petición viene desde /taquilla, usa su CSS, si no el del usuario
+    # Si la petición viene desde /taquilla, sirve su CSS; si no, el del usuario
     referer = request.headers.get("Referer", "")
     if "/taquilla" in referer:
         return send_from_directory(CARPETA_TAQUILLA, "estilos.css")
@@ -159,7 +167,6 @@ def api_registro():
 
 @app.post("/api/login")
 def api_login():
-    # Solo se acepta el paquete cifrado: sin camino en claro
     data, error = _abrir_paquete()
     if error:
         return jsonify({"ok": False, "mensaje": error}), 400
@@ -170,6 +177,7 @@ def api_login():
     try:
         user_ok, rol, clave_priv = autenticar(usuario, contrasena)
         sid = str(uuid.uuid4())
+        session.permanent = True
         session["sid"] = sid
         session["usuario"] = user_ok
         session["rol"] = rol
@@ -190,7 +198,7 @@ def api_logout():
     return jsonify({"ok": True}), 200
 
 
-# API TAQUILLAS (PANEL DE USUARIO)
+# API PANEL DE USUARIO
 
 @app.get("/api/mi-taquilla")
 def api_mi_taquilla():
@@ -277,21 +285,46 @@ def api_devolver_taquilla():
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
-#TAQUILLA
+# API TERMINAL DE TAQUILLA
 
 @app.post("/api/abrir-taquilla")
 def api_abrir_taquilla():
+    ip = request.remote_addr or "desconocida"
+    ahora = time.time()
+    registro = INTENTOS_TERMINAL.get(ip, {"fallos": 0, "bloqueado_hasta": 0.0})
+
+    if ahora < registro["bloqueado_hasta"]:
+        restante = int(registro["bloqueado_hasta"] - ahora)
+        return jsonify({
+            "ok": False,
+            "error": f"Demasiados intentos fallidos. Inténtalo de nuevo en {restante} s."
+        }), 429
+
     data = request.get_json(silent=True) or {}
     codigo = str(data.get("codigo") or "").strip()
 
     try:
         taquilla_num = abrir_por_codigo(codigo)
+        INTENTOS_TERMINAL.pop(ip, None)
         return jsonify({
             "ok": True,
             "taquilla": taquilla_num,
             "mensaje": f"Taquilla #{taquilla_num} abierta correctamente."
         }), 200
     except ReservaError as e:
+        fallos = registro["fallos"] + 1
+        if fallos >= MAX_INTENTOS_TERMINAL:
+            INTENTOS_TERMINAL[ip] = {
+                "fallos": 0,
+                "bloqueado_hasta": ahora + SEGUNDOS_BLOQUEO_TERMINAL,
+            }
+            registrar_evento(f"APERTURA_BLOQUEADA ip={ip}")
+            return jsonify({
+                "ok": False,
+                "error": "Demasiados intentos fallidos. Bloqueado durante 5 minutos."
+            }), 429
+
+        INTENTOS_TERMINAL[ip] = {"fallos": fallos, "bloqueado_hasta": 0.0}
         return jsonify({"ok": False, "error": str(e)}), 400
 
 

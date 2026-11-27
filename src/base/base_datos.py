@@ -1,8 +1,5 @@
-"""Acceso a la base de datos SQLite.
-
-Esta capa SOLO guarda y recupera datos. No cifra, no firma ni verifica nada:
-eso lo hacen criptografia.py y los servicios. Mantenerlo separado es la
-"separación entre lógica de aplicación y operaciones criptográficas" del enunciado.
+"""
+Acceso a la base de datos SQLite.
 """
 import sqlite3
 import os
@@ -11,12 +8,11 @@ from src.config import CARPETA_DATOS, RUTA_DB
 
 
 def conectar():
-    """Modelación de la base de datos"""
+    """Abre la base de datos y crea las tablas si no existen."""
     os.makedirs(CARPETA_DATOS, exist_ok=True)
-    conexion = sqlite3.connect(RUTA_DB) #Conecta la base de datos
+    conexion = sqlite3.connect(RUTA_DB)
 
-    #Creamos las tablas
-    conexion.executescript(""" 
+    conexion.executescript("""
     CREATE TABLE IF NOT EXISTS usuarios (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         usuario TEXT UNIQUE NOT NULL,
@@ -58,9 +54,10 @@ def conectar():
     return conexion
 
 
-#USUARIOS
+# USUARIOS
+
 def crear_usuario(usuario, hash_password, clave_priv, clave_pub, rol="CLIENTE") -> bool:
-    """Inserta un usuario nuevo, si no existe ya."""
+    """Inserta un usuario nuevo. Devuelve False si el nombre ya existe."""
     conexion = conectar()
     try:
         conexion.execute(
@@ -77,9 +74,8 @@ def crear_usuario(usuario, hash_password, clave_priv, clave_pub, rol="CLIENTE") 
 
 
 def obtener_usuario(usuario):
-    """Da el usuario solicitado si existe."""
+    """Devuelve (hash_password, intentos, clave_priv_cifrada, clave_publica, rol) o None."""
     conexion = conectar()
-    #Devuelve (hash_password, intentos, clave_priv_cifrada, clave_publica, rol)
     try:
         return conexion.execute(
             """SELECT hash_password, intentos_fallidos, clave_priv_cifrada,
@@ -91,7 +87,7 @@ def obtener_usuario(usuario):
 
 
 def actualizar_intentos(usuario, intentos):
-    """Guarda el contador de intentos fallidos del iniciar sesión."""
+    """Actualiza el contador de intentos fallidos de inicio de sesión."""
     conexion = conectar()
     try:
         conexion.execute(
@@ -103,7 +99,7 @@ def actualizar_intentos(usuario, intentos):
 
 
 def establecer_bloqueo(usuario, hasta):
-    """Guarda hasta cuándo está bloqueada la cuenta (fecha ISO) o None para quitarlo."""
+    """Guarda hasta cuándo está bloqueada la cuenta (fecha ISO), o None para desbloquear."""
     conexion = conectar()
     try:
         conexion.execute(
@@ -115,7 +111,7 @@ def establecer_bloqueo(usuario, hasta):
 
 
 def obtener_bloqueo(usuario):
-    """Fecha ISO hasta la que está bloqueada la cuenta, o None."""
+    """Devuelve la fecha ISO hasta la que está bloqueada la cuenta, o None."""
     conexion = conectar()
     try:
         fila = conexion.execute(
@@ -127,7 +123,7 @@ def obtener_bloqueo(usuario):
 
 
 def listar_pendientes():
-    """Usuarios cuya clave pública aún no ha firmado el admin."""
+    """Devuelve (usuario, clave_publica) de los usuarios pendientes de firma."""
     conexion = conectar()
     try:
         return conexion.execute(
@@ -138,7 +134,7 @@ def listar_pendientes():
 
 
 def guardar_firma(usuario, firma: bytes):
-    """Guarda la firma que el admin ha hecho sobre la clave pública del usuario."""
+    """Guarda la firma RSA-PSS del administrador sobre la clave pública del usuario."""
     conexion = conectar()
     try:
         conexion.execute(
@@ -150,9 +146,8 @@ def guardar_firma(usuario, firma: bytes):
 
 
 def obtener_pub_y_firma(usuario):
-    """Da la firma y la clave publica del usuario solicitado."""
+    """Devuelve (clave_publica, firma) o None si el usuario no existe."""
     conexion = conectar()
-    #Devuelve (clave_publica, firma) si el usuario existe. En caso de que no este firmado la firma es None.
     try:
         return conexion.execute(
             "SELECT clave_publica, firma_clave_publica FROM usuarios WHERE usuario = ?",
@@ -162,11 +157,12 @@ def obtener_pub_y_firma(usuario):
 
 
 # TAQUILLAS Y RESERVAS
+
 def crear_taquilla(numero: int) -> bool:
-    """Da de alta una taquilla."""
+    """Da de alta una taquilla. Devuelve False si ese número ya existe."""
     conexion = conectar()
     try:
-        conexion.execute("INSERT INTO taquillas (numero) VALUES (?)", (numero,)) #Cada taquilla tiene un numero asignado
+        conexion.execute("INSERT INTO taquillas (numero) VALUES (?)", (numero,))
         conexion.commit()
         return True
     except sqlite3.IntegrityError:
@@ -176,9 +172,8 @@ def crear_taquilla(numero: int) -> bool:
 
 
 def taquilla_libre(ahora: str):
-    """Devuelve el número de la primera taquilla libre registrada en la BD."""
+    """Devuelve el número de la primera taquilla sin reserva vigente, o None."""
     conexion = conectar()
-    #Va en orden de menor a mayor
     try:
         fila = conexion.execute(
             """SELECT numero FROM taquillas
@@ -196,7 +191,7 @@ def taquilla_libre(ahora: str):
 
 
 def crear_reserva(usuario, taquilla, codigo_cifrado, hash_codigo, caduca_en):
-    """Guarda una reserva nueva con el código cifrado y su hash."""
+    """Inserta una reserva nueva con su código cifrado y su hash."""
     conexion = conectar()
     try:
         conexion.execute(
@@ -209,22 +204,8 @@ def crear_reserva(usuario, taquilla, codigo_cifrado, hash_codigo, caduca_en):
         conexion.close()
 
 
-def reserva_de_taquilla(taquilla: int):
-    """Reserva más reciente de una taquilla:
-    (id, hash_codigo, caduca_en, usado, intentos, activa) o None.
-    """
-    conexion = conectar()
-    try:
-        return conexion.execute(
-            """SELECT id, hash_codigo, caduca_en, usado, intentos, activa
-               FROM reservas WHERE taquilla = ? ORDER BY id DESC LIMIT 1""",
-            (taquilla,)).fetchone()
-    finally:
-        conexion.close()
-
 def reserva_activa(usuario, ahora: str):
-    """Reserva vigente de un usuario (activa y no caducada, aunque el código actual ya se haya usado):
-    (id, taquilla, codigo_cifrado, hash_codigo, caduca_en, usado, intentos) o None."""
+    """Devuelve la reserva vigente del usuario o None."""
     conexion = conectar()
     try:
         return conexion.execute(
@@ -236,23 +217,8 @@ def reserva_activa(usuario, ahora: str):
         conexion.close()
 
 
-def reserva_por_hash(hash_codigo: bytes):
-    """Busca una reserva por el hash de su código:
-    (id, taquilla, caduca_en, usado, intentos, activa)."""
-    conexion = conectar()
-    #Sirve para buscar la taquilla que abre segun codigo
-    try:
-        return conexion.execute(
-            """SELECT id, taquilla, caduca_en, usado, intentos, activa
-               FROM reservas WHERE hash_codigo = ? ORDER BY id DESC LIMIT 1""",
-            (hash_codigo,),
-        ).fetchone()
-    finally:
-        conexion.close()
-
 def regenerar_codigo_bd(id_reserva, nuevo_codigo_cifrado, nuevo_hash_codigo):
-    """Guarda un nuevo código cifrado, su hash y reactiva el uso."""
-    #Generamos el nuevo codigo y sustituimos el antigua de su taquilla
+    """Sustituye el código de una reserva y reinicia los contadores."""
     conexion = conectar()
     try:
         conexion.execute(
@@ -264,9 +230,9 @@ def regenerar_codigo_bd(id_reserva, nuevo_codigo_cifrado, nuevo_hash_codigo):
     finally:
         conexion.close()
 
+
 def listar_reservas_activas(ahora: str):
-    """Devuelve todas las reservas activas y no caducadas:
-    lista de (id, taquilla, hash_codigo, caduca_en, usado, intentos, activa)."""
+    """Devuelve todas las reservas vigentes: (id, taquilla, hash_codigo, caduca_en, usado, intentos, activa)."""
     conexion = conectar()
     try:
         return conexion.execute(
@@ -274,17 +240,16 @@ def listar_reservas_activas(ahora: str):
                FROM reservas
                WHERE activa = 1 AND caduca_en > ?""",
             (ahora,),
-        ).fetchall() #devuelve una lista con las taquillas activas
+        ).fetchall()
     finally:
         conexion.close()
 
+
 def actualizar_reserva(id_reserva, usado=None, intentos=None, activa=None):
-    """Actualiza solo los campos que se pasen (los que no, se dejan como están)."""
+    """Actualiza los campos indicados de una reserva."""
     campos, valores = [], []
     for nombre, valor in (("usado", usado), ("intentos", intentos), ("activa", activa)):
         if valor is not None:
-            # Los NOMBRES de columna son fijos (escritos por nosotros);
-            # los VALORES siempre van con "?".
             campos.append(f"{nombre} = ?")
             valores.append(valor)
     if not campos:
@@ -299,9 +264,10 @@ def actualizar_reserva(id_reserva, usado=None, intentos=None, activa=None):
         conexion.close()
 
 
-# AUDITORÍA (el HMAC lo calcula servicios/auditoria.py, no esta capa)
+# AUDITORÍA
+
 def ultimo_tag():
-    """Tag de la última línea del log, o None si el log está vacío."""
+    """Devuelve el tag de la última entrada del log, o None si está vacío."""
     conexion = conectar()
     try:
         fila = conexion.execute(
@@ -312,7 +278,7 @@ def ultimo_tag():
 
 
 def insertar_evento(fecha, evento, tag: bytes):
-    """Añade una línea al log."""
+    """Inserta un evento en el log con su tag HMAC."""
     conexion = conectar()
     try:
         conexion.execute(
@@ -324,7 +290,7 @@ def insertar_evento(fecha, evento, tag: bytes):
 
 
 def leer_auditoria():
-    """Todas las líneas (fecha, evento, tag) en orden, para verificar la cadena."""
+    """Devuelve todas las entradas (fecha, evento, tag) ordenadas por ID."""
     conexion = conectar()
     try:
         return conexion.execute(
