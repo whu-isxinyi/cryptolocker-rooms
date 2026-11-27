@@ -1,10 +1,10 @@
 import pytest
 
+from src import rutas
 from src.base.criptografia import pub_a_bytes
 from src.base.base_datos import leer_auditoria
-from src.servicios import taquillas
 from src.servicios.taquillas import (
-    reservar, ver_codigo, abrir, abrir_por_codigo, devolver, ReservaError,
+    reservar, ver_codigo, abrir_por_codigo, devolver, ReservaError,
 )
 from src.servicios.usuarios import autenticar
 
@@ -180,21 +180,35 @@ def test_reserva_caducada_libera_taquilla_y_rechaza_codigo(crear_cliente, sql):
         abrir_por_codigo(codigo)
 
 
-# Límite de 3 intentos
+# Límite de 3 intentos en el terminal por IP
 
-def test_tres_fallos_bloquean_la_taquilla(crear_cliente):
+def test_tres_fallos_bloquean_solo_esa_ip(crear_cliente):
+    rutas.INTENTOS_TERMINAL.clear()
     crear_cliente("ana")
-    taquilla = reservar("ana")
-    _, codigo, _ = ver_codigo("ana", _privada("ana"))
-    for _ in range(taquillas.MAX_INTENTOS_CODIGO):
-        with pytest.raises(ReservaError):
-            abrir(taquilla, "00000000" if codigo != "00000000" else "11111111")
-    with pytest.raises(ReservaError):
-        abrir(taquilla, codigo)
+    crear_cliente("luis")
+    reservar("ana")
+    reservar("luis")
+    _, codigo_ana, _ = ver_codigo("ana", _privada("ana"))
+    _, codigo_luis, _ = ver_codigo("luis", _privada("luis"))
 
+    cliente = rutas.app.test_client()
+    ip_atacante = {"REMOTE_ADDR": "10.0.0.50"}
+    ip_legitima = {"REMOTE_ADDR": "10.0.0.51"}
+    falso = "00000000" if codigo_ana != "00000000" else "11111111"
 
-def test_abrir_con_taquilla_y_codigo_correctos(crear_cliente):
-    crear_cliente("ana")
-    taquilla = reservar("ana")
-    _, codigo, _ = ver_codigo("ana", _privada("ana"))
-    assert abrir(taquilla, codigo) is True
+    for _ in range(rutas.MAX_INTENTOS_TERMINAL - 1):
+        resp = cliente.post("/api/abrir-taquilla", json={"codigo": falso}, environ_base=ip_atacante)
+        assert resp.status_code == 400
+
+    # El tercer fallo bloquea esa IP con HTTP 429
+    resp = cliente.post("/api/abrir-taquilla", json={"codigo": falso}, environ_base=ip_atacante)
+    assert resp.status_code == 429
+
+    # La IP bloqueada no puede entrar ni con el código correcto
+    resp = cliente.post("/api/abrir-taquilla", json={"codigo": codigo_ana}, environ_base=ip_atacante)
+    assert resp.status_code == 429
+
+    # Otro usuario desde distinta IP abre su taquilla sin verse afectado
+    resp = cliente.post("/api/abrir-taquilla", json={"codigo": codigo_luis}, environ_base=ip_legitima)
+    assert resp.status_code == 200
+    assert resp.get_json()["ok"] is True

@@ -8,7 +8,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory, session
 
 from src.base.criptografia import generacion_claves, pub_a_bytes, descifrar_rsa
-
+from src.servicios.auditoria import registrar_evento
 from src.servicios.usuarios import (
     crear_cuenta,
     autenticar,
@@ -21,7 +21,6 @@ from src.servicios.taquillas import (
     ver_codigo,
     devolver,
     regenerar_codigo,
-    abrir,
     abrir_por_codigo,
     ReservaError,
 )
@@ -36,18 +35,27 @@ app = Flask(
     static_url_path="/usuario-estaticos",
 )
 app.secret_key = os.urandom(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=1800,
+)
 
 # Claves privadas descifradas en memoria del servidor asociadas al ID de sesión
 CLAVES_EN_MEMORIA = {}
 
-
-# CANAL SEGURO DEL LOGIN (RSA-OAEP + nonce anti-replay)
-
+# Canal seguro del login (RSA-OAEP + nonce anti-replay)
 _PRIV_LOGIN, _PUB_LOGIN = generacion_claves()
 _PUB_LOGIN_PEM = pub_a_bytes(_PUB_LOGIN).decode("ascii")
 
 NONCES_LOGIN = {}
 NONCE_TTL = 120
+
+# Control de fuerza bruta en el terminal por IP
+# ip -> {"fallos": int, "bloqueado_hasta": float}
+INTENTOS_TERMINAL = {}
+MAX_INTENTOS_TERMINAL = 3
+SEGUNDOS_BLOQUEO_TERMINAL = 300
 
 
 def _limpiar_nonces():
@@ -166,6 +174,7 @@ def api_login():
     try:
         user_ok, rol, clave_priv = autenticar(usuario, contrasena)
         sid = str(uuid.uuid4())
+        session.permanent = True
         session["sid"] = sid
         session["usuario"] = user_ok
         session["rol"] = rol
@@ -277,25 +286,42 @@ def api_devolver_taquilla():
 
 @app.post("/api/abrir-taquilla")
 def api_abrir_taquilla():
+    ip = request.remote_addr or "desconocida"
+    ahora = time.time()
+    registro = INTENTOS_TERMINAL.get(ip, {"fallos": 0, "bloqueado_hasta": 0.0})
+
+    if ahora < registro["bloqueado_hasta"]:
+        restante = int(registro["bloqueado_hasta"] - ahora)
+        return jsonify({
+            "ok": False,
+            "error": f"Demasiados intentos fallidos. Inténtalo de nuevo en {restante} s."
+        }), 429
+
     data = request.get_json(silent=True) or {}
     codigo = str(data.get("codigo") or "").strip()
-    taquilla_raw = data.get("taquilla")
 
     try:
-        if taquilla_raw is not None and str(taquilla_raw).strip() != "":
-            taquilla_num = int(taquilla_raw)
-            abrir(taquilla_num, codigo)
-        else:
-            taquilla_num = abrir_por_codigo(codigo)
-
+        taquilla_num = abrir_por_codigo(codigo)
+        INTENTOS_TERMINAL.pop(ip, None)
         return jsonify({
             "ok": True,
             "taquilla": taquilla_num,
             "mensaje": f"Taquilla #{taquilla_num} abierta correctamente."
         }), 200
-    except ValueError:
-        return jsonify({"ok": False, "error": "Número de taquilla no válido."}), 400
     except ReservaError as e:
+        fallos = registro["fallos"] + 1
+        if fallos >= MAX_INTENTOS_TERMINAL:
+            INTENTOS_TERMINAL[ip] = {
+                "fallos": 0,
+                "bloqueado_hasta": ahora + SEGUNDOS_BLOQUEO_TERMINAL,
+            }
+            registrar_evento(f"APERTURA_BLOQUEADA ip={ip}")
+            return jsonify({
+                "ok": False,
+                "error": "Demasiados intentos fallidos. Bloqueado durante 5 minutos."
+            }), 429
+
+        INTENTOS_TERMINAL[ip] = {"fallos": fallos, "bloqueado_hasta": 0.0}
         return jsonify({"ok": False, "error": str(e)}), 400
 
 

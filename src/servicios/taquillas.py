@@ -7,13 +7,12 @@ from datetime import datetime, timedelta, timezone
 from src.base.base_datos import (actualizar_reserva, crear_reserva,
                                  listar_reservas_activas,
                                  regenerar_codigo_bd, reserva_activa,
-                                 reserva_de_taquilla, taquilla_libre)
+                                 taquilla_libre)
 from src.base.criptografia import cifrar_rsa, descifrar_rsa, hashear, verificar_hash
 from src.servicios.firmas import pub_verificada, ClaveNoConfiable
 from src.servicios.auditoria import registrar_evento
 
 HORAS_RESERVA = 24
-MAX_INTENTOS_CODIGO = 3
 LONGITUD_CODIGO = 8
 
 
@@ -109,36 +108,6 @@ def regenerar_codigo(usuario: str) -> int:
     return taquilla
 
 
-def abrir(taquilla: int, codigo: str) -> bool:
-    """Valida el código introducido en el terminal de una taquilla concreta."""
-    fila = reserva_de_taquilla(taquilla)
-    if fila is None:
-        raise ReservaError("Taquilla sin reserva")
-
-    id_reserva, hash_codigo, caduca_en, usado, intentos, activa = fila
-
-    if not activa or caduca_en <= _iso(_ahora()):
-        raise ReservaError("Reserva caducada o inactiva")
-
-    if intentos >= MAX_INTENTOS_CODIGO:
-        registrar_evento(f"APERTURA_BLOQUEADA taquilla={taquilla}")
-        raise ReservaError("Demasiados intentos: taquilla bloqueada")
-
-    formato_ok = codigo.isdigit() and len(codigo) == LONGITUD_CODIGO
-    if not formato_ok or not verificar_hash(codigo, hash_codigo):
-        actualizar_reserva(id_reserva, intentos=intentos + 1)
-        registrar_evento(f"APERTURA_FALLIDA taquilla={taquilla} intento={intentos + 1}")
-        raise ReservaError("Código incorrecto")
-
-    if usado:
-        registrar_evento(f"APERTURA_REPLAY taquilla={taquilla}")
-        raise ReservaError("Código ya utilizado")
-
-    actualizar_reserva(id_reserva, usado=1)
-    registrar_evento(f"APERTURA_OK taquilla={taquilla}")
-    return True
-
-
 def abrir_por_codigo(codigo: str) -> int:
     """Busca el código entre las reservas vigentes y devuelve el número de taquilla."""
     if not codigo or not codigo.isdigit() or len(codigo) != LONGITUD_CODIGO:
@@ -162,9 +131,6 @@ def abrir_por_codigo(codigo: str) -> int:
     if usado:
         registrar_evento(f"APERTURA_REPLAY taquilla={taquilla}")
         raise ReservaError("Código ya utilizado. Genera uno nuevo en tu panel.")
-
-    if intentos >= MAX_INTENTOS_CODIGO:
-        raise ReservaError("Demasiados intentos: taquilla bloqueada.")
 
     actualizar_reserva(id_reserva, usado=1)
     registrar_evento(f"APERTURA_OK taquilla={taquilla}")
