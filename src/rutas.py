@@ -25,68 +25,66 @@ from src.servicios.taquillas import (
     ReservaError,
 )
 
+#Rutas para las diferentes carpetas
 BASE_DIR = Path(__file__).resolve().parents[1]
 CARPETA_USUARIO = BASE_DIR / "src" / "web" / "usuario"
 CARPETA_TAQUILLA = BASE_DIR / "src" / "web" / "taquilla"
 
+#Crea la app
 app = Flask(
     __name__,
     static_folder=str(CARPETA_USUARIO),
     static_url_path="/usuario-estaticos",
 )
-app.secret_key = os.urandom(32) #Hay que usarla para que nadie manipule el id y asi nadie obtenga la clave privada
+app.secret_key = os.urandom(32) #Nadie manipule el id y asi nadie obtenga la clave privada
 
 # Guarda la clave privada en memoria en el servidor vinculada al id de sesión
 CLAVES_EN_MEMORIA = {}
 
 
-# CANAL SEGURO DEL LOGIN (RSA-OAEP + nonce anti-replay)
-# Par RSA efímero: se genera al arrancar el servidor y la privada nunca sale de memoria.
+# Canal seguro (RSA-OAEP + nonce anti-replay)
+# Claves RSA se generan al arrancar el servidor y la privada nunca sale de memoria.
 _PRIV_LOGIN, _PUB_LOGIN = generacion_claves()
 _PUB_LOGIN_PEM = pub_a_bytes(_PUB_LOGIN).decode("ascii")
 
-# nonce -> instante de caducidad. Se guarda en el SERVIDOR (no en la cookie de
-# sesión): una cookie de Flask es firmada pero sin estado, así que un atacante
-# podría reenviar la cookie vieja con el nonce aún dentro y el "borrado" no valdría.
 NONCES_LOGIN = {}
 NONCE_TTL = 120  # segundos
 
-
+#Comparamos que el nonce no haya caducado con la marca temporal actual y lo limpia
 def _limpiar_nonces():
     ahora = time.time()
     for n in [n for n, caduca in NONCES_LOGIN.items() if caduca < ahora]:
         NONCES_LOGIN.pop(n, None)
 
 
+#Cifra los datos con la clave publica y el nonce
 @app.get("/api/clave-publica")
 def api_clave_publica():
-    _limpiar_nonces()
+    _limpiar_nonces() #borra los nonce antiguos
     nonce = secrets.token_hex(16)
     NONCES_LOGIN[nonce] = time.time() + NONCE_TTL
     resp = jsonify({"clave_publica": _PUB_LOGIN_PEM, "nonce": nonce})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
-
+#Descifra el paquete enviado por el navegador
 def _abrir_paquete():
-    """Descifra el cuerpo {datos: base64} y consume el nonce.
-    Devuelve (dict, None) si todo va bien o (None, mensaje_de_error)."""
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True) or {}  #Comprueba que los datos sean JSON sino devuelve un diccionario vacio
     try:
-        cifrado = base64.b64decode(body.get("datos") or "", validate=True)
-        data = json.loads(descifrar_rsa(_PRIV_LOGIN, cifrado).decode("utf-8"))
+        cifrado = base64.b64decode(body.get("datos") or "", validate=True) #SAca los datos y lo pasa a bytes
+        data = json.loads(descifrar_rsa(_PRIV_LOGIN, cifrado).decode("utf-8")) #Descifra los bytes
         if not isinstance(data, dict):
             raise ValueError
-    except ValueError:  # base64 malo, OAEP inválido, UTF-8 o JSON malformado
+    except ValueError:
         return None, "Petición inválida."
 
-    # Anti-replay: nonce de un solo uso (pop lo borra) y con caducidad
+    # nonce de un solo uso y con caducidad
     caduca = NONCES_LOGIN.pop(str(data.get("nonce") or ""), None)
     if caduca is None or caduca < time.time():
         return None, "Petición caducada o repetida. Inténtalo de nuevo."
     return data, None
 
-
+#Obtenemos la clave privada de la memoria
 def _obtener_clave_privada():
     sid = session.get("sid")
     if not sid:
@@ -132,27 +130,25 @@ def estilos_taquilla():
 
 @app.get("/estilos.css")
 def estilos_dinamicos():
-    # Si la petición viene desde /taquilla, sirve su CSS; si no, el del usuario
+    # Si la petición viene desde /taquilla, usa su CSS, si no el del usuario
     referer = request.headers.get("Referer", "")
     if "/taquilla" in referer:
         return send_from_directory(CARPETA_TAQUILLA, "estilos.css")
     return send_from_directory(CARPETA_USUARIO, "estilos.css")
 
 
-# API USUARIOS
+# CANAL CON USUARIOS
 
 @app.post("/api/registro")
 def api_registro():
-    data, error = _abrir_paquete()
+    data, error = _abrir_paquete() #Cogemos el paquete descifrado
     if error:
         return jsonify({"ok": False, "errores": [error]}), 400
     usuario = (data.get("nombre") or "").strip()
     contrasena = data.get("contrasena") or ""
-    # "confirmar" se comprueba en el navegador: no viaja, para que el paquete
-    # quepa en el límite de RSA-OAEP (318 bytes)
 
     try:
-        crear_cuenta(usuario, contrasena)
+        crear_cuenta(usuario, contrasena) #Intenta dar de alta al usuario
         return jsonify({
             "ok": True,
             "mensaje": "Registro correcto, pendiente de aprobación del administrador."
