@@ -1,10 +1,5 @@
-"""Preparación común de los tests.
-
-Cada test trabaja en una carpeta temporal (nunca toca data/ real):
-  - base de datos nueva y vacía con 2 taquillas
-  - clave pública del admin y CLAVE_LOG de prueba
-  - PBKDF2 con pocas iteraciones (solo en tests) para que vayan rápido
-  - los pares RSA se generan una sola vez y se reutilizan
+"""
+Fixtures comunes para la suite de pruebas (entorno aislado en carpeta temporal).
 """
 import os
 import pytest
@@ -27,7 +22,7 @@ def par_admin():
 
 @pytest.fixture(autouse=True)
 def entorno(tmp_path, monkeypatch, par_usuarios, par_admin):
-    # PBKDF2 rápido SOLO en los tests (en la app real son 600 000)
+    # Reduce las iteraciones de PBKDF2 en los tests para acelerar la ejecución
     monkeypatch.setattr(criptografia, "ITERACIONES", 1000)
 
     carpeta = tmp_path / "data"
@@ -43,14 +38,14 @@ def entorno(tmp_path, monkeypatch, par_usuarios, par_admin):
     base_datos.crear_taquilla(1)
     base_datos.crear_taquilla(2)
 
-    # Todos los usuarios de prueba comparten par RSA (generar RSA-3072 es lento)
+    # Reutiliza el par RSA de prueba para evitar generar claves de 3072 bits en cada test
     monkeypatch.setattr(usuarios, "generacion_claves", lambda: par_usuarios)
     yield
 
 
 @pytest.fixture
 def crear_cliente(par_admin):
-    """Crea un usuario y (por defecto) el admin firma su clave pública."""
+    """Crea un usuario de prueba y firma su clave pública por defecto."""
     def _crear(usuario, contrasena="Hola123!", firmada=True):
         usuarios.crear_cuenta(usuario, contrasena)
         if firmada:
@@ -62,7 +57,7 @@ def crear_cliente(par_admin):
 
 @pytest.fixture
 def sql():
-    """Ejecuta una consulta SQL directa: sirve para MANIPULAR la BD como haría un atacante."""
+    """Permite ejecutar consultas SQL directas para simular manipulaciones en la BD."""
     def _sql(consulta, parametros=()):
         con = base_datos.conectar()
         try:

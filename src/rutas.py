@@ -21,6 +21,7 @@ from src.servicios.taquillas import (
     ver_codigo,
     devolver,
     regenerar_codigo,
+    abrir,
     abrir_por_codigo,
     ReservaError,
 )
@@ -34,22 +35,19 @@ app = Flask(
     static_folder=str(CARPETA_USUARIO),
     static_url_path="/usuario-estaticos",
 )
-app.secret_key = os.urandom(32) #Hay que usarla para que nadie manipule el id y asi nadie obtenga la clave privada
+app.secret_key = os.urandom(32)
 
-# Guarda la clave privada en memoria en el servidor vinculada al id de sesión
+# Claves privadas descifradas en memoria del servidor asociadas al ID de sesión
 CLAVES_EN_MEMORIA = {}
 
 
 # CANAL SEGURO DEL LOGIN (RSA-OAEP + nonce anti-replay)
-# Par RSA efímero: se genera al arrancar el servidor y la privada nunca sale de memoria.
+
 _PRIV_LOGIN, _PUB_LOGIN = generacion_claves()
 _PUB_LOGIN_PEM = pub_a_bytes(_PUB_LOGIN).decode("ascii")
 
-# nonce -> instante de caducidad. Se guarda en el SERVIDOR (no en la cookie de
-# sesión): una cookie de Flask es firmada pero sin estado, así que un atacante
-# podría reenviar la cookie vieja con el nonce aún dentro y el "borrado" no valdría.
 NONCES_LOGIN = {}
-NONCE_TTL = 120  # segundos
+NONCE_TTL = 120
 
 
 def _limpiar_nonces():
@@ -69,18 +67,16 @@ def api_clave_publica():
 
 
 def _abrir_paquete():
-    """Descifra el cuerpo {datos: base64} y consume el nonce.
-    Devuelve (dict, None) si todo va bien o (None, mensaje_de_error)."""
+    """Descifra el payload {datos: base64} con RSA-OAEP y consume el nonce."""
     body = request.get_json(silent=True) or {}
     try:
         cifrado = base64.b64decode(body.get("datos") or "", validate=True)
         data = json.loads(descifrar_rsa(_PRIV_LOGIN, cifrado).decode("utf-8"))
         if not isinstance(data, dict):
             raise ValueError
-    except ValueError:  # base64 malo, OAEP inválido, UTF-8 o JSON malformado
+    except ValueError:
         return None, "Petición inválida."
 
-    # Anti-replay: nonce de un solo uso (pop lo borra) y con caducidad
     caduca = NONCES_LOGIN.pop(str(data.get("nonce") or ""), None)
     if caduca is None or caduca < time.time():
         return None, "Petición caducada o repetida. Inténtalo de nuevo."
@@ -94,7 +90,7 @@ def _obtener_clave_privada():
     return CLAVES_EN_MEMORIA.get(sid)
 
 
-# VISTAS HTML Y CSS (USUARIO Y TAQUILLA)
+# VISTAS HTML Y CSS
 
 @app.get("/")
 @app.get("/iniciar_sesion.html")
@@ -132,7 +128,6 @@ def estilos_taquilla():
 
 @app.get("/estilos.css")
 def estilos_dinamicos():
-    # Si la petición viene desde /taquilla, sirve su CSS; si no, el del usuario
     referer = request.headers.get("Referer", "")
     if "/taquilla" in referer:
         return send_from_directory(CARPETA_TAQUILLA, "estilos.css")
@@ -148,8 +143,6 @@ def api_registro():
         return jsonify({"ok": False, "errores": [error]}), 400
     usuario = (data.get("nombre") or "").strip()
     contrasena = data.get("contrasena") or ""
-    # "confirmar" se comprueba en el navegador: no viaja, para que el paquete
-    # quepa en el límite de RSA-OAEP (318 bytes)
 
     try:
         crear_cuenta(usuario, contrasena)
@@ -163,7 +156,6 @@ def api_registro():
 
 @app.post("/api/login")
 def api_login():
-    # Solo se acepta el paquete cifrado: sin camino en claro
     data, error = _abrir_paquete()
     if error:
         return jsonify({"ok": False, "mensaje": error}), 400
@@ -194,7 +186,7 @@ def api_logout():
     return jsonify({"ok": True}), 200
 
 
-# API TAQUILLAS (PANEL DE USUARIO)
+# API PANEL DE USUARIO
 
 @app.get("/api/mi-taquilla")
 def api_mi_taquilla():
@@ -281,20 +273,28 @@ def api_devolver_taquilla():
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
-#TAQUILLA
+# API TERMINAL DE TAQUILLA
 
 @app.post("/api/abrir-taquilla")
 def api_abrir_taquilla():
     data = request.get_json(silent=True) or {}
     codigo = str(data.get("codigo") or "").strip()
+    taquilla_raw = data.get("taquilla")
 
     try:
-        taquilla_num = abrir_por_codigo(codigo)
+        if taquilla_raw is not None and str(taquilla_raw).strip() != "":
+            taquilla_num = int(taquilla_raw)
+            abrir(taquilla_num, codigo)
+        else:
+            taquilla_num = abrir_por_codigo(codigo)
+
         return jsonify({
             "ok": True,
             "taquilla": taquilla_num,
             "mensaje": f"Taquilla #{taquilla_num} abierta correctamente."
         }), 200
+    except ValueError:
+        return jsonify({"ok": False, "error": "Número de taquilla no válido."}), 400
     except ReservaError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 

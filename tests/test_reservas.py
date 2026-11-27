@@ -4,7 +4,7 @@ from src.base.criptografia import pub_a_bytes
 from src.base.base_datos import leer_auditoria
 from src.servicios import taquillas
 from src.servicios.taquillas import (
-    reservar, ver_codigo, abrir_por_codigo, devolver, ReservaError,
+    reservar, ver_codigo, abrir, abrir_por_codigo, devolver, ReservaError,
 )
 from src.servicios.usuarios import autenticar
 
@@ -15,7 +15,8 @@ def _privada(usuario):
     return autenticar(usuario, "Hola123!")[2]
 
 
-# ---------- Pruebas positivas ----------
+# Pruebas positivas
+
 def test_reservar_devuelve_una_taquilla(crear_cliente):
     crear_cliente("ana")
     assert reservar("ana") == 1
@@ -43,7 +44,8 @@ def test_dos_usuarios_reciben_taquillas_distintas(crear_cliente):
     assert reservar("ana") != reservar("luis")
 
 
-# ---------- Firma de la clave pública ----------
+# Firma de la clave pública
+
 def test_usuario_sin_firma_no_puede_reservar(crear_cliente):
     crear_cliente("ana", firmada=False)
     with pytest.raises(ReservaError):
@@ -52,7 +54,6 @@ def test_usuario_sin_firma_no_puede_reservar(crear_cliente):
 
 def test_clave_publica_cambiada_en_la_bd_se_rechaza(crear_cliente, sql, par_admin):
     crear_cliente("ana")
-    # Un atacante pone SU clave pública en lugar de la de Ana
     clave_atacante = pub_a_bytes(par_admin[1])
     sql("UPDATE usuarios SET clave_publica = ? WHERE usuario = ?", (clave_atacante, "ana"))
     with pytest.raises(ReservaError):
@@ -68,7 +69,8 @@ def test_firma_alterada_se_rechaza(crear_cliente, sql):
         reservar("ana")
 
 
-# ---------- Reglas de reserva ----------
+# Reglas de reserva
+
 def test_solo_una_reserva_vigente_por_usuario(crear_cliente):
     crear_cliente("ana")
     reservar("ana")
@@ -77,7 +79,7 @@ def test_solo_una_reserva_vigente_por_usuario(crear_cliente):
 
 
 def test_sin_taquillas_libres(crear_cliente):
-    for nombre in ("ana", "luis", "marta"):     # hay 2 taquillas
+    for nombre in ("ana", "luis", "marta"):
         crear_cliente(nombre)
     reservar("ana")
     reservar("luis")
@@ -91,15 +93,16 @@ def test_devolver_libera_la_taquilla(crear_cliente):
     _, codigo, _ = ver_codigo("ana", _privada("ana"))
     devolver("ana")
     with pytest.raises(ReservaError):
-        abrir_por_codigo(codigo)                # el código ya no vale
+        abrir_por_codigo(codigo)
 
 
-# ---------- Privacidad del código ----------
+# Privacidad del código
+
 def test_otra_privada_no_puede_leer_el_codigo(crear_cliente, par_admin):
     crear_cliente("ana")
     reservar("ana")
     with pytest.raises(ReservaError):
-        ver_codigo("ana", par_admin[0])          # una privada que no es la de Ana
+        ver_codigo("ana", par_admin[0])
 
 
 def test_el_codigo_no_se_guarda_en_claro(crear_cliente, sql):
@@ -120,13 +123,14 @@ def test_el_codigo_no_aparece_en_el_log(crear_cliente):
         assert codigo not in evento
 
 
-# ---------- Replay y errores al abrir ----------
+# Replay y errores al abrir
+
 def test_replay_codigo_ya_usado(crear_cliente):
     crear_cliente("ana")
     reservar("ana")
     _, codigo, _ = ver_codigo("ana", _privada("ana"))
     assert abrir_por_codigo(codigo) == 1
-    with pytest.raises(ReservaError):            # el mismo código otra vez
+    with pytest.raises(ReservaError):
         abrir_por_codigo(codigo)
 
 
@@ -171,21 +175,13 @@ def test_reserva_caducada_libera_taquilla_y_rechaza_codigo(crear_cliente, sql):
     _, codigo, _ = ver_codigo("ana", _privada("ana"))
     sql("UPDATE reservas SET caduca_en = ?", (PASADO,))
 
-    # Al estar caducada, la misma taquilla vuelve a estar libre para otro usuario
     assert reservar("luis") == taquilla
-    # Y el código antiguo es rechazado
     with pytest.raises(ReservaError):
         abrir_por_codigo(codigo)
 
 
-# ---------- Límite de 3 intentos ----------
-# Estos tests se activan solos cuando exista taquillas.abrir(taquilla, codigo).
-# Con abrir_por_codigo NO se puede contar el fallo, porque no sabe de quién es.
-abrir = getattr(taquillas, "abrir", None)
-requiere_abrir = pytest.mark.skipif(abrir is None, reason="no existe taquillas.abrir()")
+# Límite de 3 intentos
 
-
-@requiere_abrir
 def test_tres_fallos_bloquean_la_taquilla(crear_cliente):
     crear_cliente("ana")
     taquilla = reservar("ana")
@@ -193,11 +189,10 @@ def test_tres_fallos_bloquean_la_taquilla(crear_cliente):
     for _ in range(taquillas.MAX_INTENTOS_CODIGO):
         with pytest.raises(ReservaError):
             abrir(taquilla, "00000000" if codigo != "00000000" else "11111111")
-    with pytest.raises(ReservaError):            # ni el código correcto sirve ya
+    with pytest.raises(ReservaError):
         abrir(taquilla, codigo)
 
 
-@requiere_abrir
 def test_abrir_con_taquilla_y_codigo_correctos(crear_cliente):
     crear_cliente("ana")
     taquilla = reservar("ana")

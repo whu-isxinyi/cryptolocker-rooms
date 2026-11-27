@@ -1,2 +1,1 @@
-
-# Paquete principal de la aplicacion CryptoLocker Rooms.
+"""Servicios de lógica de negocio: usuarios, taquillas, firmas y auditoría."""
