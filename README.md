@@ -1,138 +1,44 @@
-# 🔐 CryptoLocker Rooms
+# CryptoLocker Rooms
 
-Aplicación de gestión segura desarrollada en **Python** para la práctica final de **Criptografía y Seguridad Informática (UC3M)**. El sistema implementa mecanismos criptográficos modernos para proteger el acceso de usuarios, la confidencialidad de los datos, la autenticidad de las sesiones y la integridad de los registros de auditoría.
+Aplicación web de gestión de taquillas inteligentes desarrollada en Python para la práctica final de **Criptografía y Seguridad Informática (UC3M)**.
 
----
+El sistema permite a los usuarios registrarse, solicitar una taquilla durante 24 horas y obtener un PIN aleatorio de 8 dígitos de un solo uso que solo el propio usuario puede descifrar desde su panel para abrirla en el terminal físico.
 
-## 📋 Características y Requisitos Criptográficos
+## Decisiones criptográficas principales
 
-El proyecto integra las operaciones criptográficas fundamentales exigidas en el diseño seguro de aplicaciones:
+* **Autenticación y derivación de claves (`PBKDF2-HMAC-SHA256`):** Las contraseñas no se almacenan en claro. Se guarda una sal aleatoria de 16 bytes junto con el hash derivado mediante 600.000 iteraciones.
+* **Cifrado simétrico autenticado (`AES-256-GCM`):** Protege las claves privadas RSA de los usuarios y del administrador en disco/BD. Cada cifrado genera una sal y un *nonce* de 12 bytes nuevos, vinculando además el usuario mediante AAD (`priv:<usuario>`) para evitar trasplantes de registros.
+* **Cifrado asimétrico (`RSA-3072` con `OAEP-SHA256`):** Se utiliza tanto para cifrar el PIN de apertura con la clave pública del usuario como para proteger las credenciales en tránsito en los formularios de registro e inicio de sesión (acompañado de un *nonce* de un solo uso).
+* **Firma digital (`RSA-3072` con `PSS-SHA256`):** El administrador actúa como autoridad de certificación firmando el par `usuario|clave_publica`. El sistema verifica esta firma antes de emitir cualquier reserva.
+* **Auditoría íntegra (`HMAC-SHA256` encadenado):** Cada evento registrado en el log incluye en su cálculo el *tag* de la entrada anterior, permitiendo detectar modificaciones, borrados o reordenaciones en la base de datos.
 
-1. **Registro y Autenticación de Usuarios (`src/auth.py`):**
-   * Almacenamiento seguro de credenciales mediante derivación de claves robusta (**PBKDF2** con sales criptográficamente aleatorias y únicas por usuario).
-   * Verificación segura resistente a ataques de fuerza bruta y diccionario.
-2. **Cifrado y Descifrado Autenticado (`src/crypto_utils.py`):**
-   * Protección de confidencialidad e integridad simultánea mediante **AES-GCM** (cifrado autenticado / AEAD).
-   * Generación aleatoria y única de *nonces* / IVs en cada operación de cifrado, evitando cualquier reutilización que comprometa la seguridad.
-3. **Firma Digital de Tokens (`src/tokens.py`):**
-   * Emisión y validación de tokens de sesión/acceso mediante criptografía asimétrica (**RSA**).
-   * Rechazo explícito de tokens manipulados, caducados o con firmas inválidas.
-4. **Integridad de Registros de Auditoría (`src/audit.py`):**
-   * Generación y verificación de etiquetas de autenticación de mensajes (**HMAC**) sobre los eventos críticos del sistema para detectar cualquier alteración o borrado en el historial de logs.
-5. **Gestión Segura de Claves y Aleatoriedad (`src/crypto_utils.py`):**
-   * Uso exclusivo de fuentes de aleatoriedad criptográficamente seguras (CSPRNG) para claves, sales y *nonces*.
-   * Almacenamiento local aislado en el directorio `data/` (excluido del control de versiones para no exponer secretos ni claves privadas).
-
----
-
-## 🗂️ Estructura del Proyecto
+## Estructura del proyecto
 
 ```text
 cryptolocker-rooms/
-├── .gitignore            # Exclusión de entorno virtual (venv/), datos sensibles (data/) y cachés
-├── requirements.txt      # Dependencias exactas para despliegue reproducible
-├── README.md             # Documentación técnica y guía de ejecución
+├── requirements.txt
+├── README.md
 ├── src/
-│   ├── __init__.py
-│   ├── crypto_utils.py   # Primitivas criptográficas: PBKDF2, AES-GCM, RSA, sales y nonces
-│   ├── auth.py           # Lógica de registro y autenticación de usuarios
-│   ├── tokens.py         # Generación, firma digital y verificación de tokens
-│   ├── storage.py        # Persistencia en base de datos SQLite
-│   ├── audit.py          # Registro de eventos protegido con etiquetas HMAC
-│   └── main.py           # Interfaz principal y menú interactivo por consola
-├── tests/
-│   └── __init__.py       # Batería de pruebas unitarias (positivas y negativas)
-├── docs/                 # Memoria técnica y capturas de demostración
-└── data/                 # Almacenamiento local de BD y claves (ignorado por Git)
-```
-
----
-
-## 🔄 Flujo de Trabajo y Arquitectura
-
-El flujo operativo de la aplicación separa la lógica de interfaz de las operaciones criptográficas y la persistencia:
-
-```text
-[Usuario (main.py)]
-       │
-       ├──► 1. Registro / Login (auth.py)
-       │         └──► Deriva hash con PBKDF2 + Salt (crypto_utils.py) ──► Guarda en SQLite (storage.py)
-       │
-       ├──► 2. Emisión de Sesión (tokens.py)
-       │         └──► Firma payload con clave privada RSA (crypto_utils.py) ──► Verifica con clave pública
-       │
-       ├──► 3. Protección de Datos (crypto_utils.py)
-       │         └──► Genera Nonce único + Cifrado AES-GCM ──► Almacena ciphertext + tag en BD
-       │
-       └──► 4. Auditoría Continua (audit.py)
-                 └──► Calcula HMAC sobre cada evento ──► Registra y valida integridad del log
-```
-
-1. **Autenticación:** El usuario se registra o inicia sesión. `auth.py` deriva la contraseña mediante PBKDF2 y valida el resultado contra SQLite (`storage.py`).
-2. **Autorización por Token:** Tras autenticarse, `tokens.py` emite un token firmado digitalmente con RSA. Cada acción posterior verifica la validez de dicha firma antes de ejecutarse.
-3. **Operaciones Criptográficas:** La información sensible se cifra con AES-GCM utilizando un *nonce* nuevo en cada ejecución. Si el texto cifrado o la etiqueta de autenticación son alterados, el descifrado falla de forma segura y rechaza los datos.
-4. **Trazabilidad:** Cada intento de acceso, operación o fallo de verificación queda registrado en `audit.py` con su correspondiente etiqueta HMAC.
-
----
-
-## ⚙️ Instalación y Ejecución (Entorno Limpio)
-
-Sigue estos pasos para desplegar y ejecutar la aplicación desde un entorno limpio:
-
-### 1. Requisitos previos
-* **Python 3.10 o superior** (desarrollado y probado sobre Python 3.13.9).
-* **Git** para clonar el repositorio.
-
-### 2. Clonar el repositorio
-```bash
-git clone [https://github.com/whu-isxinyi/cryptolocker-rooms.git](https://github.com/whu-isxinyi/cryptolocker-rooms.git)
-cd cryptolocker-rooms
-```
-
-### 3. Crear y activar el entorno virtual (`venv`)
-El entorno virtual aísla las dependencias del proyecto y **no forma parte de los archivos entregados** en el repositorio.
-
-**En Windows (PowerShell):**
-```powershell
-py -m venv venv
-venv\Scripts\Activate.ps1
-```
-*(Si PowerShell bloquea la ejecución de scripts, ejecuta previamente: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`)*
-
-**En Linux / macOS:**
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-
-### 4. Instalar dependencias
-Con el entorno `(venv)` activo, instala las versiones exactas especificadas en `requirements.txt`:
-```bash
-pip install -r requirements.txt
-```
-
-**Dependencias principales instaladas:**
-* `cryptography==50.0.2` (primitivas criptográficas)
-* `pytest==9.2.0` (ejecución de pruebas automatizadas)
-
-### 5. Ejecutar la aplicación
-```bash
-python -m src.main
-```
-
----
-
-## 🧪 Ejecución de Pruebas
-
-Para validar tanto el funcionamiento correcto como las **pruebas negativas** (manipulación de *ciphertext*, modificación de firmas digitales, alteración de HMAC y credenciales incorrectas):
-
-```bash
-pytest -v
-```
-
----
-
-## 👥 Autores
-
-* **Integrantes:** Xinyi Hu, Silvia Martínez Estrella
-* **Asignatura:** Criptografía y Seguridad Informática — Universidad Carlos III de Madrid (UC3M)
+│   ├── config.py                    # Rutas de almacenamiento y constantes
+│   ├── rutas.py                     # Servidor Flask y endpoints de la API
+│   ├── base/
+│   │   ├── criptografia.py          # Primitivas: PBKDF2, AES-GCM, RSA-OAEP, RSA-PSS, HMAC
+│   │   └── base_datos.py            # Consultas parametrizadas SQLite
+│   ├── servicios/
+│   │   ├── usuarios.py              # Validación de credenciales, registro y bloqueo por intentos
+│   │   ├── taquillas.py             # Reservas, cifrado/descifrado de PIN y control anti-replay
+│   │   ├── firmas.py                # Verificación de claves públicas firmadas por el admin
+│   │   └── auditoria.py             # Registro y comprobación de la cadena HMAC
+│   ├── consola_admin/
+│   │   ├── crear_admin.py           # Inicialización del sistema (claves del admin y taquillas)
+│   │   ├── firmar_clave.py          # Aprobación y firma de claves públicas pendientes
+│   │   └── verificar_auditoria.py   # Comprobación de integridad del historial
+│   └── web/
+│       ├── usuario/                 # Interfaz de registro, login y panel de cliente
+│       └── taquilla/                # Interfaz del terminal físico de apertura
+└── tests/
+    ├── conftest.py                  # Entorno aislado en directorio temporal para pruebas
+    ├── test_criptografia.py         # Pruebas unitarias de primitivas y manipulación de bloques
+    ├── test_usuarios.py             # Pruebas de registro, login, bloqueo y AAD
+    ├── test_reservas.py             # Pruebas de reservas, firmas, replay y límite por IP
+    └── test_auditoria.py            # Pruebas de integridad y alteración del historial HMAC
