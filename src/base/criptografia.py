@@ -11,11 +11,12 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-ITERACIONES = 600000
-TAM_CLAVE = 32         # 256 bits para AES-256
-TAM_SAL = 16
-TAM_NONCE = 12         # tamaño recomendado para AES-GCM
-RSA_BITS = 3072
+
+ITERACIONES = 600000   # Coste computacional alto frente a fuerza bruta offline
+TAM_CLAVE = 32         # 256 bits para AES-256 y HMAC-SHA256
+TAM_SAL = 16           # 128 bits de sal aleatoria por derivación
+TAM_NONCE = 12         # 96 bits: tamaño estándar óptimo para evitar colisiones en GCM
+RSA_BITS = 3072        # Equivalente a ~128 bits de seguridad simétrica
 
 
 # PBKDF2

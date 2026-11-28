@@ -246,8 +246,8 @@ def api_pedir_taquilla():
         }), 200
     except ReservaError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+    except Exception:
+        return jsonify({"ok": False, "error": "Error interno del servidor."}), 500
 
 
 @app.post("/api/regenerar-codigo")
